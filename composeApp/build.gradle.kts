@@ -81,7 +81,31 @@ compose.desktop {
             description = "Cross-platform HTTP/HTTPS proxy, mock workbench, and mobile testing studio"
             vendor = "Kokako Contributors"
             copyright = "Copyright (c) 2026 Kokako Contributors (MIT License)"
-            includeAllModules = true
+            modules(
+                "java.desktop",
+                "java.instrument",
+                "java.logging",
+                "java.management",
+                "java.naming",
+                "java.net.http",
+                "java.prefs",
+                "java.scripting",
+                "java.security.jgss",
+                "java.security.sasl",
+                "java.sql",
+                "java.xml",
+                "jdk.accessibility",
+                "jdk.charsets",
+                "jdk.crypto.cryptoki",
+                "jdk.crypto.ec",
+                "jdk.dynalink",
+                "jdk.jfr",
+                "jdk.localedata",
+                "jdk.naming.dns",
+                "jdk.unsupported",
+                "jdk.unsupported.desktop",
+                "jdk.zipfs",
+            )
 
             macOS {
                 bundleID = "dev.kokako.app"

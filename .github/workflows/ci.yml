@@ -21,16 +21,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -46,3 +46,11 @@ jobs:
 
       - name: Build native desktop distributable
         run: ./gradlew :composeApp:createDistributable --no-daemon
+
+      - name: Print Compose packaging logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          if [ -d composeApp/build/compose/logs ]; then
+            find composeApp/build/compose/logs -type f -exec head -n 200 {} +
+          fi
