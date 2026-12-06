@@ -20,6 +20,9 @@ import dev.kokako.model.HeaderTarget
 import dev.kokako.model.HostExclusionRule
 import dev.kokako.model.KokakoConfig
 import dev.kokako.model.MockDataItem
+import dev.kokako.model.ShortcutAction
+import dev.kokako.model.ShortcutBinding
+import dev.kokako.model.ShortcutCatalog
 import dev.kokako.template.TemplateRenderer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -365,5 +368,96 @@ class CommonDomainTest {
             )
         assertEquals(1, appliedResp.size)
         assertEquals("*", modifiedResp["Access-Control-Allow-Origin"])
+    }
+
+    @Test
+    fun defaultShortcutsHaveNoConflictsOnMacAndLinux() {
+        listOf(false, true).forEach { isMac ->
+            val defaults = ShortcutCatalog.defaultBindings(isMac)
+            assertEquals(ShortcutAction.entries.size, defaults.size)
+            assertTrue(defaults.values.all { it.isBound })
+            assertTrue(defaults.values.all { ShortcutCatalog.validate(it, isMac) == null })
+            val conflicts = ShortcutCatalog.findConflicts(defaults)
+            assertTrue(conflicts.isEmpty(), "Unexpected default shortcut conflicts for isMac=$isMac: $conflicts")
+        }
+    }
+
+    @Test
+    fun shortcutOverridesApplyConflictReassignmentUnbindAndReset() {
+        val isMac = false
+        val defaultDiff = ShortcutCatalog.defaultBinding(ShortcutAction.TOGGLE_DIFF_MODE, isMac)
+        val defaultRecord = ShortcutCatalog.defaultBinding(ShortcutAction.TOGGLE_RECORD_MODE, isMac)
+
+        assertEquals("Ctrl+D", defaultDiff.formatDisplay(isMac))
+        assertEquals("⌘D", ShortcutCatalog.defaultBinding(ShortcutAction.TOGGLE_DIFF_MODE, true).formatDisplay(true))
+        assertEquals("Alt+↓", ShortcutCatalog.defaultBinding(ShortcutAction.SELECT_NEXT_FLOW, false).formatDisplay(false))
+        assertEquals("⌥↓", ShortcutCatalog.defaultBinding(ShortcutAction.SELECT_NEXT_FLOW, true).formatDisplay(true))
+
+        // Assign TOGGLE_RECORD_MODE's default binding (Ctrl+R) to TOGGLE_DIFF_MODE -> TOGGLE_RECORD_MODE is unbound cleanly
+        val (reassigned, displaced) =
+            ShortcutCatalog.applyOverride(
+                currentOverrides = emptyMap(),
+                action = ShortcutAction.TOGGLE_DIFF_MODE,
+                newBinding = defaultRecord,
+                isMacOs = isMac,
+            )
+        assertEquals(listOf(ShortcutAction.TOGGLE_RECORD_MODE), displaced)
+        assertEquals(defaultRecord, reassigned[ShortcutAction.TOGGLE_DIFF_MODE.id])
+        assertEquals(ShortcutBinding.UNBOUND, reassigned[ShortcutAction.TOGGLE_RECORD_MODE.id])
+        val resolvedAfterReassign = ShortcutCatalog.resolveAll(reassigned, isMac)
+        assertTrue(ShortcutCatalog.findConflicts(resolvedAfterReassign).isEmpty())
+        assertEquals(ShortcutBinding.UNBOUND, resolvedAfterReassign[ShortcutAction.TOGGLE_RECORD_MODE])
+
+        // Re-binding back to default removes override map entry instead of storing redundant default
+        val (restoredDiff, displacedRestored) =
+            ShortcutCatalog.applyOverride(
+                currentOverrides = reassigned,
+                action = ShortcutAction.TOGGLE_DIFF_MODE,
+                newBinding = defaultDiff,
+                isMacOs = isMac,
+            )
+        assertTrue(displacedRestored.isEmpty())
+        assertFalse(restoredDiff.containsKey(ShortcutAction.TOGGLE_DIFF_MODE.id))
+        assertEquals(ShortcutBinding.UNBOUND, restoredDiff[ShortcutAction.TOGGLE_RECORD_MODE.id])
+
+        // Validation rejects unmodified letter keys but accepts modifier chords & function keys
+        assertFalse(ShortcutCatalog.validate(ShortcutBinding(key = "D"), isMac) == null)
+        assertTrue(ShortcutCatalog.validate(ShortcutBinding(key = "F5"), isMac) == null)
+        assertTrue(ShortcutCatalog.validate(ShortcutBinding(key = "D", alt = true), isMac) == null)
+
+        // Manual conflict map detection
+        val manualConflicts =
+            ShortcutCatalog.findConflicts(
+                mapOf(
+                    ShortcutAction.TOGGLE_DIFF_MODE to ShortcutBinding(key = "D", ctrl = true),
+                    ShortcutAction.CLEAR_FLOWS to ShortcutBinding(key = "d", ctrl = true),
+                ),
+            )
+        assertEquals(1, manualConflicts.size)
+    }
+
+    @Test
+    fun configSerializationSupportsKeyboardShortcuts() {
+        val customCfg =
+            KokakoConfig(
+                keyboardShortcutsEnabled = false,
+                keyboardShortcuts =
+                    mapOf(
+                        ShortcutAction.TOGGLE_DIFF_MODE.id to ShortcutBinding(key = "D", ctrl = true, shift = true),
+                        ShortcutAction.CLEAR_FLOWS.id to ShortcutBinding.UNBOUND,
+                    ),
+            )
+        val encoded = json.encodeToString(customCfg)
+        val decoded = json.decodeFromString<KokakoConfig>(encoded)
+        assertFalse(decoded.keyboardShortcutsEnabled)
+        assertEquals(
+            ShortcutBinding(key = "D", ctrl = true, shift = true),
+            decoded.keyboardShortcuts[ShortcutAction.TOGGLE_DIFF_MODE.id],
+        )
+        assertEquals(ShortcutBinding.UNBOUND, decoded.keyboardShortcuts[ShortcutAction.CLEAR_FLOWS.id])
+
+        val legacyDecoded = json.decodeFromString<KokakoConfig>("""{"proxyPort":4272,"mockPort":9090}""")
+        assertTrue(legacyDecoded.keyboardShortcutsEnabled)
+        assertTrue(legacyDecoded.keyboardShortcuts.isEmpty())
     }
 }

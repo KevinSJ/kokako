@@ -23,12 +23,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.kokako.model.ShortcutAction
 import dev.kokako.model.ThemeMode
 import dev.kokako.ui.components.BottomStatusBar
 import dev.kokako.ui.components.ExcludeHostQuickDialog
 import dev.kokako.ui.components.KokakoNavigationRail
 import dev.kokako.ui.components.NoticeCenterDrawer
 import dev.kokako.ui.components.QrConnectDialog
+import dev.kokako.ui.components.ShortcutsOverlayDialog
 import dev.kokako.ui.components.TempMockDrawer
 import dev.kokako.ui.components.TopCommandBar
 import dev.kokako.ui.screens.DataManagerScreen
@@ -79,6 +81,23 @@ fun KokakoApp(
                             iconOnly = state.config.compactNavigationRail,
                             onSelect = { actions.selectSection(it) },
                             onToggleIconOnly = { actions.toggleNavigationRailMode() },
+                            shortcutHintFor = { section ->
+                                if (!state.config.keyboardShortcutsEnabled) {
+                                    null
+                                } else {
+                                    val shortcutAction =
+                                        when (section) {
+                                            NavSection.WELCOME -> ShortcutAction.OPEN_WELCOME
+                                            NavSection.INSPECTOR -> ShortcutAction.OPEN_INSPECTOR
+                                            NavSection.DATA_MANAGER -> ShortcutAction.OPEN_DATA_MANAGER
+                                            NavSection.EXTENSIONS -> ShortcutAction.OPEN_EXTENSIONS
+                                            NavSection.EVENTS -> ShortcutAction.OPEN_EVENTS
+                                            NavSection.PLUGINS -> ShortcutAction.OPEN_PLUGINS
+                                            NavSection.SETTINGS -> ShortcutAction.OPEN_SETTINGS
+                                        }
+                                    state.shortcutFor(shortcutAction).takeIf { it.isBound }?.formatDisplay(state.isMacOs)
+                                }
+                            },
                         )
                         Box(Modifier.width(1.dp).fillMaxHeight().background(c.border))
 
@@ -131,6 +150,9 @@ fun KokakoApp(
 
             if (state.showQrModal) {
                 QrConnectDialog(state = state, actions = actions)
+            }
+            if (state.showShortcutsModal) {
+                ShortcutsOverlayDialog(state = state, actions = actions)
             }
             val excludeDraft = state.excludeQuickHostDraft
             if (excludeDraft != null) {

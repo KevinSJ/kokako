@@ -54,6 +54,8 @@ fun KokakoNavigationRail(
     iconOnly: Boolean,
     onSelect: (NavSection) -> Unit,
     onToggleIconOnly: () -> Unit,
+    modifier: Modifier = Modifier,
+    shortcutHintFor: (NavSection) -> String? = { null },
 ) {
     val c = KokakoTheme.colors
     val railWidth by animateDpAsState(
@@ -63,7 +65,7 @@ fun KokakoNavigationRail(
 
     Column(
         modifier =
-            Modifier
+            modifier
                 .width(railWidth)
                 .fillMaxHeight()
                 .background(c.railBackground)
@@ -76,13 +78,17 @@ fun KokakoNavigationRail(
             val icon = iconForSection(section)
             val fg = if (selected) c.primary else c.textSecondary
             val bg = if (selected) c.primarySoft else Color.Transparent
+            val hint = shortcutHintFor(section)?.takeIf { it.isNotBlank() }
 
             if (iconOnly) {
                 TooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.End, 8.dp),
                     tooltip = {
                         PlainTooltip(containerColor = c.surfaceElevated, contentColor = c.textPrimary) {
-                            Text(section.title, fontSize = 11.5.sp)
+                            Text(
+                                text = if (hint != null) "${section.title}  $hint" else section.title,
+                                fontSize = 11.5.sp,
+                            )
                         }
                     },
                     state = rememberTooltipState(),

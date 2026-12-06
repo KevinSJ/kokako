@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +54,7 @@ import dev.kokako.ui.components.SourcePill
 import dev.kokako.ui.components.SyntaxCodeEditor
 import dev.kokako.ui.state.KokakoActions
 import dev.kokako.ui.state.KokakoUiState
+import dev.kokako.ui.state.NavSection
 import dev.kokako.ui.theme.KokakoTheme
 
 @Composable
@@ -76,6 +79,13 @@ private fun ExtensionsListPane(
     val c = KokakoTheme.colors
     var showNewInput by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("custom_checker.js") }
+    val searchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(state.searchFocusToken, state.searchFocusTarget) {
+        if (state.searchFocusToken > 0 && state.searchFocusTarget == NavSection.EXTENSIONS) {
+            runCatching { searchFocusRequester.requestFocus() }
+            actions.consumeSearchFocus()
+        }
+    }
 
     val filtered =
         remember(state.scripts, state.scriptSearchQuery) {
@@ -145,6 +155,7 @@ private fun ExtensionsListPane(
             onValueChange = { actions.setScriptSearch(it) },
             placeholder = "Search checkers & modifiers...",
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+            focusRequester = searchFocusRequester,
         )
         Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))

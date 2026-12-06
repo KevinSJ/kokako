@@ -3,6 +3,9 @@ package dev.kokako.config
 import dev.kokako.model.HeaderRule
 import dev.kokako.model.HostExclusionRule
 import dev.kokako.model.KokakoConfig
+import dev.kokako.model.ShortcutAction
+import dev.kokako.model.ShortcutBinding
+import dev.kokako.model.ShortcutCatalog
 import dev.kokako.platform.PlatformInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -153,6 +156,43 @@ class ConfigManager(
     fun removeHeaderRule(id: String): KokakoConfig =
         update { cfg ->
             cfg.copy(headerRules = cfg.headerRules.filterNot { it.id == id })
+        }
+
+    fun setKeyboardShortcutsEnabled(enabled: Boolean): KokakoConfig =
+        update { cfg ->
+            cfg.copy(keyboardShortcutsEnabled = enabled)
+        }
+
+    @Synchronized
+    fun setShortcutBinding(
+        action: ShortcutAction,
+        binding: ShortcutBinding,
+        isMacOs: Boolean = PlatformInfo.isMacOs,
+    ): Pair<KokakoConfig, List<ShortcutAction>> {
+        var displaced = emptyList<ShortcutAction>()
+        val updatedCfg =
+            update { cfg ->
+                val (nextOverrides, conflicts) =
+                    ShortcutCatalog.applyOverride(
+                        currentOverrides = cfg.keyboardShortcuts,
+                        action = action,
+                        newBinding = binding,
+                        isMacOs = isMacOs,
+                    )
+                displaced = conflicts
+                cfg.copy(keyboardShortcuts = nextOverrides)
+            }
+        return updatedCfg to displaced
+    }
+
+    fun resetShortcutBinding(
+        action: ShortcutAction,
+        isMacOs: Boolean = PlatformInfo.isMacOs,
+    ): KokakoConfig = setShortcutBinding(action, ShortcutCatalog.defaultBinding(action, isMacOs), isMacOs).first
+
+    fun resetAllShortcuts(): KokakoConfig =
+        update { cfg ->
+            cfg.copy(keyboardShortcuts = emptyMap())
         }
 
     private fun saveInternal(cfg: KokakoConfig) {

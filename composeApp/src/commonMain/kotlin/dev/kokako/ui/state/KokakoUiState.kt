@@ -14,6 +14,9 @@ import dev.kokako.model.MockLabel
 import dev.kokako.model.MockNode
 import dev.kokako.model.NoticeItem
 import dev.kokako.model.PluginSummary
+import dev.kokako.model.ShortcutAction
+import dev.kokako.model.ShortcutBinding
+import dev.kokako.model.ShortcutCatalog
 import dev.kokako.model.StatusSnapshot
 import dev.kokako.model.TempMockItem
 import dev.kokako.model.WorkMode
@@ -60,7 +63,8 @@ enum class SettingsCategory(
     BROWSER_EXTENSION("Browser & Headers", "Chrome companion, RPC & header rules"),
     CERTIFICATES("HTTPS & Root CA", "Trust setup, fingerprints, and downloads"),
     MOCK("Mock & Storage", "Mock directory, matching logic, and templates"),
-    APPEARANCE("Appearance & Platform", "Theme mode, navigation rail, and desktop shortcuts"),
+    APPEARANCE("Appearance & Platform", "Theme mode, navigation rail, and startup screen"),
+    SHORTCUTS("Keyboard Shortcuts", "Customize keybindings, resolve conflicts & reset defaults"),
     RAW_CONFIG("Raw Config (conf.json)", "Direct JSON configuration editor"),
 }
 
@@ -83,6 +87,7 @@ data class KokakoUiState(
     val config: KokakoConfig = KokakoConfig(),
     val status: StatusSnapshot = StatusSnapshot(),
     val platformLabel: String = "Desktop",
+    val isMacOs: Boolean = false,
     val shortcutModifier: String = "Ctrl+",
     val caFingerprint: String = "",
     val caPemPath: String = "",
@@ -130,12 +135,17 @@ data class KokakoUiState(
     val coverageEndpoints: List<ApiCoverageEndpoint> = emptyList(),
     val plugins: List<PluginSummary> = emptyList(),
     val externalPluginFiles: List<String> = emptyList(),
-    // Settings & Notices & Modals
+    // Settings & Notices & Modals & Shortcuts
     val activeSettingsCategory: SettingsCategory = SettingsCategory.PROXY,
     val rawConfigJson: String = "{}",
     val showNoticeDrawer: Boolean = false,
     val notices: List<NoticeItem> = emptyList(),
     val showQrModal: Boolean = false,
+    val showShortcutsModal: Boolean = false,
+    val recordingShortcutAction: ShortcutAction? = null,
+    val shortcutRecorderHint: String? = null,
+    val searchFocusTarget: NavSection? = null,
+    val searchFocusToken: Int = 0,
     val excludeQuickHostDraft: String? = null,
     val statusToast: String? = null,
 ) {
@@ -143,6 +153,12 @@ data class KokakoUiState(
     val selectedScript: ExtensionScript? get() = scripts.firstOrNull { it.id == selectedScriptId }
     val selectedEvent: EventRecord? get() = events.firstOrNull { it.eventId == selectedEventId }
     val unreadNoticeCount: Int get() = notices.count { it.alert }
+    val resolvedShortcuts: Map<ShortcutAction, ShortcutBinding>
+        get() = ShortcutCatalog.resolveAll(config.keyboardShortcuts, isMacOs)
+
+    fun shortcutFor(action: ShortcutAction): ShortcutBinding = ShortcutCatalog.resolve(action, config.keyboardShortcuts, isMacOs)
+
+    fun shortcutLabel(action: ShortcutAction): String = shortcutFor(action).formatDisplay(isMacOs)
 }
 
 interface KokakoActions {
@@ -370,4 +386,36 @@ interface KokakoActions {
     fun setShowQrModal(show: Boolean)
 
     fun dismissToast()
+
+    // Keyboard Shortcuts
+    fun setKeyboardShortcutsEnabled(enabled: Boolean)
+
+    fun startRecordingShortcut(action: ShortcutAction)
+
+    fun cancelRecordingShortcut()
+
+    fun setShortcutRecorderHint(hint: String?)
+
+    fun applyRecordedShortcut(
+        action: ShortcutAction,
+        binding: ShortcutBinding,
+    )
+
+    fun unbindShortcut(action: ShortcutAction)
+
+    fun resetShortcut(action: ShortcutAction)
+
+    fun resetAllShortcuts()
+
+    fun setShowShortcutsModal(show: Boolean)
+
+    fun requestFocusSearch()
+
+    fun consumeSearchFocus()
+
+    fun selectAdjacentFlow(delta: Int)
+
+    fun executeShortcutAction(action: ShortcutAction)
+
+    fun handleEscapeKey(): Boolean
 }

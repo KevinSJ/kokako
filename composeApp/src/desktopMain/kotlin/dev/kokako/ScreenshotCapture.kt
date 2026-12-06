@@ -18,6 +18,8 @@ import dev.kokako.model.MockLabel
 import dev.kokako.model.MockRequestSpec
 import dev.kokako.model.MockResponseSpec
 import dev.kokako.model.NoticeLevel
+import dev.kokako.model.ShortcutAction
+import dev.kokako.model.ShortcutBinding
 import dev.kokako.model.ThemeMode
 import dev.kokako.ui.KokakoApp
 import dev.kokako.ui.state.InspectorDetailTab
@@ -107,6 +109,18 @@ object ScreenshotCapture {
             Thread.sleep(150)
             controller.dismissToast()
             renderScene(controller, appIcon, outputDir.resolve("screenshot-welcome.png"))
+
+            // 7. Settings -> Keyboard Shortcuts (Dark) with realistic custom binding
+            val isMac = controller.uiState.value.isMacOs
+            controller.applyRecordedShortcut(
+                ShortcutAction.TOGGLE_DIFF_MODE,
+                ShortcutBinding(key = "D", ctrl = !isMac, meta = isMac, shift = true),
+            )
+            controller.selectSection(NavSection.SETTINGS)
+            controller.selectSettingsCategory(SettingsCategory.SHORTCUTS)
+            Thread.sleep(120)
+            controller.dismissToast()
+            renderScene(controller, appIcon, outputDir.resolve("screenshot-shortcuts.png"))
         } finally {
             controller.shutdown()
             runtime.shutdown()

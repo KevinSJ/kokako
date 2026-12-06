@@ -2,6 +2,7 @@ package dev.kokako
 
 import dev.kokako.dm.SnapshotArchiver
 import dev.kokako.engine.KokakoRuntime
+import dev.kokako.filter.FlowSearchFilter
 import dev.kokako.filter.QuickFlowFilter
 import dev.kokako.har.HarExporter
 import dev.kokako.model.BandwidthPreset
@@ -13,6 +14,9 @@ import dev.kokako.model.MockDataItem
 import dev.kokako.model.MockLabel
 import dev.kokako.model.MockNode
 import dev.kokako.model.ProxyHeaderMapping
+import dev.kokako.model.ShortcutAction
+import dev.kokako.model.ShortcutBinding
+import dev.kokako.model.ShortcutCatalog
 import dev.kokako.model.ThemeMode
 import dev.kokako.model.WorkMode
 import dev.kokako.platform.PlatformInfo
@@ -86,6 +90,7 @@ class KokakoController(
             config = cfg,
             status = status,
             platformLabel = PlatformInfo.displayOs,
+            isMacOs = PlatformInfo.isMacOs,
             shortcutModifier = PlatformInfo.shortcutModifierLabel,
             caFingerprint = runtime.ca.sha256Fingerprint(),
             caPemPath = pemPath,
@@ -129,33 +134,50 @@ class KokakoController(
                 runtime.flowStore.flows,
                 runtime.dataManager.tempMockStore.items,
                 runtime.dataManager.rootNode,
-            ) { status, cfg, flows, tempMocks, root ->
-                val qrUrl = runtime.pluginManager.mobileConnect.certPortalUrl(status.ip, status.proxyPort)
-                val qrMatrix = runtime.pluginManager.mobileConnect.buildQrMatrix(status.ip, status.proxyPort)
+            ) { _, _, _, _, _ -> Unit }.collect {
+                val snapStatus = runtime.status.value
+                val certPortalUrl = runtime.pluginManager.mobileConnect.certPortalUrl(snapStatus.ip, snapStatus.proxyPort)
+                val currentQr = _uiState.value.qrCode
+                val qrCode =
+                    if (currentQr.targetUrl == certPortalUrl && currentQr.size > 0) {
+                        currentQr
+                    } else {
+                        val qrMatrix = runtime.pluginManager.mobileConnect.buildQrMatrix(snapStatus.ip, snapStatus.proxyPort)
+                        QrMatrixUi(qrMatrix.size, qrMatrix.modules.toList(), certPortalUrl)
+                    }
                 val pemPath =
                     runtime.ca.pemCertPath
                         .toAbsolutePath()
                         .toString()
                 _uiState.update { prev ->
+                    val liveCfg = runtime.configManager.config.value
+                    val liveFlows = runtime.flowStore.flows.value
+                    val liveTempMocks = runtime.dataManager.tempMockStore.items.value
+                    val liveRoot = runtime.dataManager.rootNode.value
+                    val liveStatus =
+                        runtime.status.value.copy(
+                            workMode = runtime.pipeline.workMode.value,
+                            diffMode = runtime.pipeline.diffMode.value,
+                        )
                     val validFlowSelection =
-                        prev.selectedFlowId?.takeIf { id -> flows.any { it.id == id } }
-                            ?: flows.firstOrNull()?.id
+                        prev.selectedFlowId?.takeIf { id -> liveFlows.any { it.id == id } }
+                            ?: liveFlows.firstOrNull()?.id
                     prev.copy(
-                        status = status,
-                        config = cfg,
-                        flows = flows,
+                        status = liveStatus,
+                        config = liveCfg,
+                        flows = liveFlows,
                         selectedFlowId = validFlowSelection,
-                        tempMocks = tempMocks,
-                        mockRoot = root,
+                        tempMocks = liveTempMocks,
+                        mockRoot = liveRoot,
                         rawConfigJson = runtime.configManager.exportJson(),
                         caFingerprint = runtime.ca.sha256Fingerprint(),
                         caPemPath = pemPath,
                         macOsTrustCmd = PlatformInfo.macOsTrustCommand(pemPath),
                         linuxTrustCmd = PlatformInfo.linuxTrustCommand(pemPath),
-                        qrCode = QrMatrixUi(qrMatrix.size, qrMatrix.modules.toList(), qrUrl),
+                        qrCode = qrCode,
                     )
                 }
-            }.collect {}
+            }
         }
 
         scope.launch {
@@ -165,8 +187,13 @@ class KokakoController(
                 runtime.extensionEngine.scripts,
                 runtime.noticeCenter.notices,
                 runtime.pluginManager.apiCoverage.endpoints,
-            ) { labels, clipboard, scripts, notices, coverage ->
+            ) { _, _, _, _, _ -> Unit }.collect {
                 _uiState.update { prev ->
+                    val labels = runtime.dataManager.labels.value
+                    val clipboard = runtime.dataManager.clipboard.value
+                    val scripts = runtime.extensionEngine.scripts.value
+                    val notices = runtime.noticeCenter.notices.value
+                    val coverage = runtime.pluginManager.apiCoverage.endpoints.value
                     val clipDesc = clipboard?.let { "${it.mode}: ${it.nodeName}" }
                     val validScriptId =
                         prev.selectedScriptId?.takeIf { id -> scripts.any { it.id == id } }
@@ -181,7 +208,7 @@ class KokakoController(
                         plugins = runtime.pluginManager.summaries.value,
                     )
                 }
-            }.collect {}
+            }
         }
 
         scope.launch {
@@ -189,28 +216,39 @@ class KokakoController(
                 runtime.eventBus.recentEvents,
                 runtime.eventBus.channels,
                 runtime.eventBus.dbInfo,
-            ) { _, channels, dbInfo ->
+            ) { _, _, _ -> Unit }.collect {
                 _uiState.update { prev ->
-                    prev.copy(eventChannels = channels, eventDbInfo = dbInfo)
+                    prev.copy(
+                        eventChannels = runtime.eventBus.channels.value,
+                        eventDbInfo = runtime.eventBus.dbInfo.value,
+                    )
                 }
                 refreshEventsSync()
-            }.collect {}
+            }
         }
     }
 
     override fun selectSection(section: NavSection) {
-        _uiState.update { it.copy(activeSection = section) }
+        _uiState.update {
+            it.copy(
+                activeSection = section,
+                recordingShortcutAction = null,
+                shortcutRecorderHint = null,
+            )
+        }
         if (section == NavSection.EVENTS) refreshEventsSync()
     }
 
     override fun setWorkMode(mode: WorkMode) {
         runtime.pipeline.setWorkMode(mode)
+        _uiState.update { it.copy(status = it.status.copy(workMode = mode)) }
         showToast("Work mode: ${mode.displayName}")
     }
 
     override fun toggleDiffMode() {
         val next = !runtime.pipeline.diffMode.value
         runtime.pipeline.setDiffMode(next)
+        _uiState.update { it.copy(status = it.status.copy(diffMode = next)) }
         showToast(if (next) "Diff Mode enabled" else "Diff Mode disabled")
     }
 
@@ -222,11 +260,13 @@ class KokakoController(
     override fun toggleThemeMode() {
         val current = runtime.configManager.config.value.themeMode
         val next = if (current == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
-        runtime.configManager.update { it.copy(themeMode = next) }
+        val updatedCfg = runtime.configManager.update { it.copy(themeMode = next) }
+        _uiState.update { it.copy(config = updatedCfg) }
     }
 
     override fun setCompactNavigationRail(compact: Boolean) {
-        runtime.configManager.update { it.copy(compactNavigationRail = compact) }
+        val updatedCfg = runtime.configManager.update { it.copy(compactNavigationRail = compact) }
+        _uiState.update { it.copy(config = updatedCfg) }
     }
 
     override fun toggleNavigationRailMode() {
@@ -235,7 +275,8 @@ class KokakoController(
     }
 
     override fun setShowWelcomeOnStartup(show: Boolean) {
-        runtime.configManager.update { it.copy(showWelcomeOnStartup = show) }
+        val updatedCfg = runtime.configManager.update { it.copy(showWelcomeOnStartup = show) }
+        _uiState.update { it.copy(config = updatedCfg) }
     }
 
     override fun selectIp(ip: String) {
@@ -710,7 +751,13 @@ class KokakoController(
 
     // --- Settings & CA ---
     override fun selectSettingsCategory(category: SettingsCategory) {
-        _uiState.update { it.copy(activeSettingsCategory = category) }
+        _uiState.update {
+            it.copy(
+                activeSettingsCategory = category,
+                recordingShortcutAction = null,
+                shortcutRecorderHint = null,
+            )
+        }
     }
 
     override fun addExcludeHost(
@@ -845,6 +892,321 @@ class KokakoController(
 
     override fun dismissToast() {
         _uiState.update { it.copy(statusToast = null) }
+    }
+
+    override fun setKeyboardShortcutsEnabled(enabled: Boolean) {
+        val updatedCfg = runtime.configManager.setKeyboardShortcutsEnabled(enabled)
+        _uiState.update { st ->
+            st.copy(
+                config = updatedCfg,
+                recordingShortcutAction = if (enabled) st.recordingShortcutAction else null,
+                shortcutRecorderHint = if (enabled) st.shortcutRecorderHint else null,
+            )
+        }
+        showToast(if (enabled) "Keyboard shortcuts enabled" else "Keyboard shortcuts disabled")
+    }
+
+    override fun startRecordingShortcut(action: ShortcutAction) {
+        _uiState.update { st ->
+            if (st.recordingShortcutAction == action) {
+                st.copy(recordingShortcutAction = null, shortcutRecorderHint = null)
+            } else {
+                st.copy(recordingShortcutAction = action, shortcutRecorderHint = null)
+            }
+        }
+    }
+
+    override fun cancelRecordingShortcut() {
+        _uiState.update { it.copy(recordingShortcutAction = null, shortcutRecorderHint = null) }
+    }
+
+    override fun setShortcutRecorderHint(hint: String?) {
+        _uiState.update { it.copy(shortcutRecorderHint = hint) }
+    }
+
+    override fun applyRecordedShortcut(
+        action: ShortcutAction,
+        binding: ShortcutBinding,
+    ) {
+        val isMac = PlatformInfo.isMacOs
+        val validationError = ShortcutCatalog.validate(binding, isMac)
+        if (validationError != null) {
+            _uiState.update { it.copy(shortcutRecorderHint = validationError) }
+            return
+        }
+        val (updatedCfg, displaced) = runtime.configManager.setShortcutBinding(action, binding, isMac)
+        _uiState.update {
+            it.copy(
+                config = updatedCfg,
+                recordingShortcutAction = null,
+                shortcutRecorderHint = null,
+            )
+        }
+        val label = binding.normalized().formatDisplay(isMac)
+        val toast =
+            if (displaced.isEmpty()) {
+                "Shortcut for ${action.title}: $label"
+            } else {
+                val displacedNames = displaced.joinToString(", ") { it.title }
+                "Bound ${action.title} to $label (unbound: $displacedNames)"
+            }
+        showToast(toast)
+    }
+
+    override fun unbindShortcut(action: ShortcutAction) {
+        val (updatedCfg, _) = runtime.configManager.setShortcutBinding(action, ShortcutBinding.UNBOUND, PlatformInfo.isMacOs)
+        _uiState.update { st ->
+            if (st.recordingShortcutAction == action) {
+                st.copy(config = updatedCfg, recordingShortcutAction = null, shortcutRecorderHint = null)
+            } else {
+                st.copy(config = updatedCfg)
+            }
+        }
+        showToast("Unbound ${action.title}")
+    }
+
+    override fun resetShortcut(action: ShortcutAction) {
+        val isMac = PlatformInfo.isMacOs
+        val defaultBinding = ShortcutCatalog.defaultBinding(action, isMac)
+        val (updatedCfg, displaced) = runtime.configManager.setShortcutBinding(action, defaultBinding, isMac)
+        _uiState.update { st ->
+            if (st.recordingShortcutAction == action) {
+                st.copy(config = updatedCfg, recordingShortcutAction = null, shortcutRecorderHint = null)
+            } else {
+                st.copy(config = updatedCfg)
+            }
+        }
+        val label = defaultBinding.formatDisplay(isMac)
+        val toast =
+            if (displaced.isEmpty()) {
+                "Reset ${action.title} to $label"
+            } else {
+                val displacedNames = displaced.joinToString(", ") { it.title }
+                "Reset ${action.title} to $label (unbound: $displacedNames)"
+            }
+        showToast(toast)
+    }
+
+    override fun resetAllShortcuts() {
+        val updatedCfg = runtime.configManager.resetAllShortcuts()
+        _uiState.update { it.copy(config = updatedCfg, recordingShortcutAction = null, shortcutRecorderHint = null) }
+        showToast("Reset all keyboard shortcuts to defaults")
+    }
+
+    override fun setShowShortcutsModal(show: Boolean) {
+        _uiState.update { it.copy(showShortcutsModal = show) }
+    }
+
+    override fun requestFocusSearch() {
+        _uiState.update { st ->
+            val target =
+                when {
+                    st.activeSection == NavSection.INSPECTOR ||
+                        st.activeSection == NavSection.DATA_MANAGER ||
+                        st.activeSection == NavSection.EXTENSIONS ||
+                        st.activeSection == NavSection.EVENTS -> {
+                        st.activeSection
+                    }
+
+                    st.activeSection == NavSection.SETTINGS && st.activeSettingsCategory == SettingsCategory.SHORTCUTS -> {
+                        NavSection.SETTINGS
+                    }
+
+                    else -> {
+                        NavSection.INSPECTOR
+                    }
+                }
+            st.copy(
+                activeSection = target,
+                searchFocusTarget = target,
+                searchFocusToken = st.searchFocusToken + 1,
+            )
+        }
+    }
+
+    override fun consumeSearchFocus() {
+        _uiState.update { it.copy(searchFocusTarget = null) }
+    }
+
+    override fun selectAdjacentFlow(delta: Int) {
+        val allFlows = runtime.flowStore.flows.value
+        _uiState.update { st ->
+            val visible =
+                allFlows.filter {
+                    FlowSearchFilter.matches(it, st.inspectorSearch, st.quickFlowFilter)
+                }
+            if (visible.isEmpty()) {
+                st.copy(activeSection = NavSection.INSPECTOR, flows = allFlows)
+            } else {
+                val currentIdx = visible.indexOfFirst { it.id == st.selectedFlowId }
+                val nextIdx =
+                    if (currentIdx < 0) {
+                        0
+                    } else {
+                        (currentIdx + delta).coerceIn(0, visible.lastIndex)
+                    }
+                st.copy(
+                    activeSection = NavSection.INSPECTOR,
+                    flows = allFlows,
+                    selectedFlowId = visible[nextIdx].id,
+                )
+            }
+        }
+    }
+
+    override fun executeShortcutAction(action: ShortcutAction) {
+        when (action) {
+            ShortcutAction.OPEN_WELCOME -> {
+                selectSection(NavSection.WELCOME)
+            }
+
+            ShortcutAction.OPEN_INSPECTOR -> {
+                selectSection(NavSection.INSPECTOR)
+            }
+
+            ShortcutAction.OPEN_DATA_MANAGER -> {
+                selectSection(NavSection.DATA_MANAGER)
+            }
+
+            ShortcutAction.OPEN_EXTENSIONS -> {
+                selectSection(NavSection.EXTENSIONS)
+            }
+
+            ShortcutAction.OPEN_EVENTS -> {
+                selectSection(NavSection.EVENTS)
+            }
+
+            ShortcutAction.OPEN_PLUGINS -> {
+                selectSection(NavSection.PLUGINS)
+            }
+
+            ShortcutAction.OPEN_SETTINGS -> {
+                selectSection(NavSection.SETTINGS)
+            }
+
+            ShortcutAction.OPEN_EXCLUDED_HOSTS -> {
+                selectSection(NavSection.SETTINGS)
+                selectSettingsCategory(SettingsCategory.EXCLUSIONS)
+            }
+
+            ShortcutAction.TOGGLE_PROXY_SERVER -> {
+                toggleProxyServer()
+            }
+
+            ShortcutAction.TOGGLE_RECORD_MODE -> {
+                val next =
+                    if (_uiState.value.status.workMode == WorkMode.RECORD) {
+                        WorkMode.NORMAL
+                    } else {
+                        WorkMode.RECORD
+                    }
+                setWorkMode(next)
+            }
+
+            ShortcutAction.TOGGLE_DIFF_MODE -> {
+                toggleDiffMode()
+            }
+
+            ShortcutAction.CLEAR_FLOWS -> {
+                clearFlows()
+            }
+
+            ShortcutAction.EXPORT_HAR -> {
+                exportHar(onlyChecked = false)
+            }
+
+            ShortcutAction.REPLAY_SELECTED_FLOW -> {
+                val flowId = _uiState.value.selectedFlowId
+                if (flowId != null) {
+                    replayFlow(flowId)
+                } else {
+                    showToast("Select a flow to replay")
+                }
+            }
+
+            ShortcutAction.TOGGLE_TEMP_MOCK_DRAWER -> {
+                toggleTempMockDrawer()
+            }
+
+            ShortcutAction.FOCUS_SEARCH -> {
+                requestFocusSearch()
+            }
+
+            ShortcutAction.SELECT_NEXT_FLOW -> {
+                selectAdjacentFlow(1)
+            }
+
+            ShortcutAction.SELECT_PREV_FLOW -> {
+                selectAdjacentFlow(-1)
+            }
+
+            ShortcutAction.SAVE_CHECKED_MOCKS -> {
+                if (_uiState.value.checkedFlowIds.isNotEmpty()) {
+                    saveCheckedFlowsToActiveGroup()
+                } else {
+                    showToast("Check at least one flow to save as a mock")
+                }
+            }
+
+            ShortcutAction.TOGGLE_THEME -> {
+                toggleThemeMode()
+            }
+
+            ShortcutAction.TOGGLE_SIDEBAR -> {
+                toggleNavigationRailMode()
+            }
+
+            ShortcutAction.TOGGLE_NOTICE_CENTER -> {
+                toggleNoticeDrawer()
+            }
+
+            ShortcutAction.OPEN_QR_MODAL -> {
+                setShowQrModal(!_uiState.value.showQrModal)
+            }
+
+            ShortcutAction.SHOW_SHORTCUTS_OVERLAY -> {
+                setShowShortcutsModal(!_uiState.value.showShortcutsModal)
+            }
+        }
+    }
+
+    override fun handleEscapeKey(): Boolean {
+        val st = _uiState.value
+        return when {
+            st.recordingShortcutAction != null -> {
+                cancelRecordingShortcut()
+                true
+            }
+
+            st.showShortcutsModal -> {
+                setShowShortcutsModal(false)
+                true
+            }
+
+            st.showQrModal -> {
+                setShowQrModal(false)
+                true
+            }
+
+            st.excludeQuickHostDraft != null -> {
+                openExcludeHostPrompt(null)
+                true
+            }
+
+            st.showNoticeDrawer -> {
+                toggleNoticeDrawer(false)
+                true
+            }
+
+            st.showTempMockDrawer -> {
+                toggleTempMockDrawer(false)
+                true
+            }
+
+            else -> {
+                false
+            }
+        }
     }
 
     fun showToast(message: String) {

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.kokako.model.ShortcutAction
 import dev.kokako.ui.components.CompactActionButton
 import dev.kokako.ui.components.SourcePill
 import dev.kokako.ui.state.KokakoActions
@@ -63,7 +64,6 @@ fun WelcomeScreen(
 ) {
     val c = KokakoTheme.colors
     val status = state.status
-    val mod = state.shortcutModifier
 
     val directUrlExample =
         "curl http://${status.ip}:${status.mockPort}/mock/https://httpbin.org/get\n" +
@@ -325,17 +325,33 @@ fun WelcomeScreen(
                         .clip(RoundedCornerShape(10.dp))
                         .background(c.surface)
                         .border(1.dp, c.border, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Shortcuts", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                ShortcutHint("${mod}B", "Toggle Sidebar")
-                ShortcutHint("${mod}T", "Dark / Light")
-                ShortcutHint("${mod}R", "Record Mode")
-                ShortcutHint("${mod}D", "Diff Mode")
-                ShortcutHint("${mod}E", "Export HAR")
-                ShortcutHint("${mod}K", "Clear Flows")
+                Text("Shortcuts", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_SIDEBAR), "Sidebar")
+                ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_THEME), "Theme")
+                ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_RECORD_MODE), "Record")
+                ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_DIFF_MODE), "Diff")
+                ShortcutHint(state.shortcutLabel(ShortcutAction.EXPORT_HAR), "Export HAR")
+                ShortcutHint(state.shortcutLabel(ShortcutAction.CLEAR_FLOWS), "Clear Flows")
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "Customize…",
+                    color = c.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                actions.selectSection(NavSection.SETTINGS)
+                                actions.selectSettingsCategory(SettingsCategory.SHORTCUTS)
+                            }.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
             }
         }
     }

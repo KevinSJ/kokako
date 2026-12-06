@@ -25,9 +25,12 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +49,7 @@ import dev.kokako.ui.components.SyntaxCodeViewer
 import dev.kokako.ui.components.formatBytes
 import dev.kokako.ui.state.KokakoActions
 import dev.kokako.ui.state.KokakoUiState
+import dev.kokako.ui.state.NavSection
 import dev.kokako.ui.theme.KokakoTheme
 
 @Composable
@@ -54,6 +58,13 @@ fun EventInspectorScreen(
     actions: KokakoActions,
 ) {
     val c = KokakoTheme.colors
+    val searchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(state.searchFocusToken, state.searchFocusTarget) {
+        if (state.searchFocusToken > 0 && state.searchFocusTarget == NavSection.EVENTS) {
+            runCatching { searchFocusRequester.requestFocus() }
+            actions.consumeSearchFocus()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(c.background)) {
         // Toolbar
@@ -85,7 +96,7 @@ fun EventInspectorScreen(
                             .height(26.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (active) c.primarySoft else c.surfaceElevated)
-                            .border(1.dp, if (active) c.primary.copy(alpha = 0.6f) else c.border, RoundedCornerShape(6.dp))
+                            .border(1.dp, if (active) c.primary.copy(alpha = 0.55f) else c.border, RoundedCornerShape(6.dp))
                             .clickable { actions.toggleEventChannel(ch) }
                             .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
@@ -101,6 +112,7 @@ fun EventInspectorScreen(
                 onValueChange = { actions.setEventSearch(it) },
                 placeholder = "Search events by space-separated keywords...",
                 modifier = Modifier.width(260.dp),
+                focusRequester = searchFocusRequester,
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))

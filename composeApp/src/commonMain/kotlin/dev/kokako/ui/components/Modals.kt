@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,12 +33,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import dev.kokako.model.ShortcutAction
+import dev.kokako.model.ShortcutBinding
+import dev.kokako.model.ShortcutCategory
 import dev.kokako.ui.state.KokakoActions
 import dev.kokako.ui.state.KokakoUiState
+import dev.kokako.ui.state.NavSection
+import dev.kokako.ui.state.SettingsCategory
 import dev.kokako.ui.theme.KokakoTheme
 
 @Composable
@@ -170,6 +180,142 @@ fun ExcludeHostQuickDialog(
                 Spacer(Modifier.width(8.dp))
                 CompactActionButton("Exclude Host", Icons.Rounded.Block, active = true) {
                     if (pattern.isNotBlank()) actions.confirmQuickExcludeHost(pattern.trim(), note.trim())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShortcutsOverlayDialog(
+    state: KokakoUiState,
+    actions: KokakoActions,
+) {
+    val c = KokakoTheme.colors
+    val resolved = state.resolvedShortcuts
+    Dialog(onDismissRequest = { actions.setShowShortcutsModal(false) }) {
+        Column(
+            modifier =
+                Modifier
+                    .width(700.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(14.dp))
+                    .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Keyboard, contentDescription = null, tint = c.primary)
+                    Text("Keyboard Shortcuts", color = c.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    SourcePill(state.platformLabel, c.primarySoft, c.primary)
+                }
+                CompactIconButton(Icons.Rounded.Close, "Close") { actions.setShowShortcutsModal(false) }
+            }
+
+            if (!state.config.keyboardShortcutsEnabled) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(c.errorSoft)
+                            .border(1.dp, c.error.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        "Keyboard shortcuts are currently disabled. Re-enable them in Settings → Keyboard Shortcuts.",
+                        color = c.error,
+                        fontSize = 11.5.sp,
+                    )
+                }
+            }
+
+            val categories = ShortcutCategory.entries
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(400.dp)
+                        .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                categories.chunked(2).forEach { pair ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { category ->
+                            val items = ShortcutAction.entries.filter { it.category == category }
+                            Column(
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(c.background)
+                                        .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                                        .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = category.title.uppercase(),
+                                    color = c.textMuted,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                items.forEach { action ->
+                                    val binding = resolved[action] ?: ShortcutBinding.UNBOUND
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = action.title,
+                                            color = c.textPrimary,
+                                            fontSize = 11.5.sp,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(c.surfaceElevated)
+                                                    .border(1.dp, c.border, RoundedCornerShape(5.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = binding.formatDisplay(state.isMacOs),
+                                                color = if (binding.isBound) c.accentCyan else c.textMuted,
+                                                fontSize = 10.5.sp,
+                                                fontFamily = if (binding.isBound) FontFamily.Monospace else FontFamily.SansSerif,
+                                                fontStyle = if (binding.isBound) FontStyle.Normal else FontStyle.Italic,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Press Esc to close overlays and drawers.", color = c.textMuted, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompactActionButton("Customize Shortcuts…", Icons.Rounded.Tune, active = true) {
+                        actions.setShowShortcutsModal(false)
+                        actions.selectSection(NavSection.SETTINGS)
+                        actions.selectSettingsCategory(SettingsCategory.SHORTCUTS)
+                    }
+                    CompactActionButton("Close") { actions.setShowShortcutsModal(false) }
                 }
             }
         }

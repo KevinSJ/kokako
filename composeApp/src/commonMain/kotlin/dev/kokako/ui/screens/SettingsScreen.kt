@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
@@ -74,7 +75,12 @@ fun SettingsScreen(
         minRightDp = 440.dp,
         leftContent = {
             Column(
-                modifier = Modifier.fillMaxSize().background(c.surface).padding(12.dp),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(c.surface)
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text("Settings", color = c.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -106,6 +112,7 @@ fun SettingsScreen(
                     SettingsCategory.CERTIFICATES -> CertificateSettingsPane(state, actions)
                     SettingsCategory.MOCK -> MockBehaviorSettingsPane(state, actions)
                     SettingsCategory.APPEARANCE -> AppearanceSettingsPane(state, actions)
+                    SettingsCategory.SHORTCUTS -> KeyboardShortcutsSettingsPane(state, actions)
                     SettingsCategory.RAW_CONFIG -> RawConfigSettingsPane(state, actions)
                 }
             }
@@ -738,12 +745,30 @@ private fun AppearanceSettingsPane(
         ) { show ->
             actions.setShowWelcomeOnStartup(show)
         }
-        Text(
-            "Detected Platform: ${state.platformLabel}  •  Primary Shortcut Modifier: ${state.shortcutModifier} " +
-                "(K = Clear Flows, F = Search, E = Export HAR, D = Diff, B = Toggle Sidebar)",
-            color = c.textSecondary,
-            fontSize = 12.sp,
-        )
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Keyboard Shortcuts", color = c.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Detected Platform: ${state.platformLabel}  •  Primary Modifier: ${state.shortcutModifier}  •  " +
+                        if (state.config.keyboardShortcutsEnabled) "Enabled" else "Disabled",
+                    color = c.textSecondary,
+                    fontSize = 11.5.sp,
+                )
+            }
+            CompactActionButton("Configure Keyboard Shortcuts", Icons.Rounded.Keyboard, active = true) {
+                actions.selectSettingsCategory(SettingsCategory.SHORTCUTS)
+            }
+        }
     }
 }
 

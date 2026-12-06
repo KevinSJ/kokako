@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.QrCode2
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.kokako.model.BandwidthPreset
+import dev.kokako.model.ShortcutAction
 import dev.kokako.model.WorkMode
 import dev.kokako.ui.state.KokakoActions
 import dev.kokako.ui.state.KokakoUiState
@@ -273,8 +275,18 @@ fun TopCommandBar(
         // Mobile QR Portal
         CompactIconButton(
             icon = Icons.Rounded.QrCode2,
-            tooltip = "Mobile Connect & CA Certificate",
+            tooltip = "Mobile Connect & CA Certificate (${state.shortcutLabel(ShortcutAction.OPEN_QR_MODAL)})",
             onClick = { actions.setShowQrModal(true) },
+        )
+
+        Spacer(Modifier.width(4.dp))
+
+        // Keyboard Shortcuts Cheatsheet
+        CompactIconButton(
+            icon = Icons.Rounded.Keyboard,
+            tooltip = "Keyboard Shortcuts (${state.shortcutLabel(ShortcutAction.SHOW_SHORTCUTS_OVERLAY)})",
+            active = state.showShortcutsModal,
+            onClick = { actions.setShowShortcutsModal(!state.showShortcutsModal) },
         )
 
         Spacer(Modifier.width(4.dp))
@@ -282,7 +294,9 @@ fun TopCommandBar(
         // Theme Toggle
         CompactIconButton(
             icon = if (c.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-            tooltip = if (c.isDark) "Switch to Light Mode" else "Switch to Dark Mode",
+            tooltip =
+                (if (c.isDark) "Switch to Light Mode" else "Switch to Dark Mode") +
+                    " (${state.shortcutLabel(ShortcutAction.TOGGLE_THEME)})",
             onClick = { actions.toggleThemeMode() },
         )
 
@@ -292,7 +306,7 @@ fun TopCommandBar(
         Box {
             CompactIconButton(
                 icon = Icons.Rounded.Notifications,
-                tooltip = "Notice Center",
+                tooltip = "Notice Center (${state.shortcutLabel(ShortcutAction.TOGGLE_NOTICE_CENTER)})",
                 active = state.showNoticeDrawer,
                 onClick = { actions.toggleNoticeDrawer() },
             )

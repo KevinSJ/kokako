@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +75,7 @@ import dev.kokako.ui.components.prettyPrintJsonIfValid
 import dev.kokako.ui.state.DataDetailTab
 import dev.kokako.ui.state.KokakoActions
 import dev.kokako.ui.state.KokakoUiState
+import dev.kokako.ui.state.NavSection
 import dev.kokako.ui.theme.KokakoTheme
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -122,6 +125,13 @@ private fun DataTreePane(
     val parentGroupId = if (selectedNode.isGroup) selectedNode.id else (selectedNode.parentId ?: state.mockRoot.id)
     var showNewDialog by remember { mutableStateOf<String?>(null) } // "group" | "data"
     var draftName by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(state.searchFocusToken, state.searchFocusTarget) {
+        if (state.searchFocusToken > 0 && state.searchFocusTarget == NavSection.DATA_MANAGER) {
+            runCatching { searchFocusRequester.requestFocus() }
+            actions.consumeSearchFocus()
+        }
+    }
 
     val flatRows =
         remember(state.mockRoot, state.expandedGroupIds, state.dataSearchQuery, state.selectedLabelFilter) {
@@ -203,6 +213,7 @@ private fun DataTreePane(
                 onValueChange = { actions.setDataSearchQuery(it) },
                 placeholder = "Search groups, mock items, URLs...",
                 modifier = Modifier.fillMaxWidth(),
+                focusRequester = searchFocusRequester,
             )
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {

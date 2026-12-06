@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -76,6 +78,7 @@ import dev.kokako.ui.components.formatBytes
 import dev.kokako.ui.state.InspectorDetailTab
 import dev.kokako.ui.state.KokakoActions
 import dev.kokako.ui.state.KokakoUiState
+import dev.kokako.ui.state.NavSection
 import dev.kokako.ui.theme.KokakoTheme
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -97,6 +100,13 @@ fun InspectorScreen(
             state.flows.filter { FlowSearchFilter.matches(it, state.inspectorSearch, state.quickFlowFilter) }
         }
     var showHarMenu by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(state.searchFocusToken, state.searchFocusTarget) {
+        if (state.searchFocusToken > 0 && state.searchFocusTarget == NavSection.INSPECTOR) {
+            runCatching { searchFocusRequester.requestFocus() }
+            actions.consumeSearchFocus()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(c.background)) {
         // Inspector Action Toolbar
@@ -188,6 +198,7 @@ fun InspectorScreen(
                 onValueChange = { actions.setInspectorSearch(it) },
                 placeholder = "Search URL, method, body...",
                 modifier = Modifier.width(280.dp),
+                focusRequester = searchFocusRequester,
             )
 
             CompactActionButton(

@@ -2,6 +2,7 @@ package dev.kokako
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -15,6 +16,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import dev.kokako.engine.KokakoRuntime
 import dev.kokako.model.KokakoBuildInfo
+import dev.kokako.model.ShortcutAction
 import dev.kokako.model.WorkMode
 import dev.kokako.platform.PlatformInfo
 import dev.kokako.rpc.NativeMessagingHost
@@ -157,11 +159,21 @@ fun main(args: Array<String>) {
         val state by controller.uiState.collectAsState()
         val windowState = rememberWindowState(size = DpSize(1360.dp, 860.dp))
         val isMac = PlatformInfo.isMacOs
+        val shortcutDispatcher = remember(controller) { ShortcutDispatcher(controller, isMac) }
 
-        fun shortcut(
-            key: Key,
-            shift: Boolean = false,
-        ): KeyShortcut = KeyShortcut(key = key, meta = isMac, ctrl = !isMac, shift = shift)
+        fun menuShortcut(action: ShortcutAction): KeyShortcut? =
+            if (!state.config.keyboardShortcutsEnabled || state.recordingShortcutAction != null) {
+                null
+            } else {
+                state.shortcutFor(action).toKeyShortcutOrNull()
+            }
+
+        val quitShortcut =
+            if (state.recordingShortcutAction != null) {
+                null
+            } else {
+                KeyShortcut(key = Key.Q, meta = isMac, ctrl = !isMac)
+            }
 
         Window(
             onCloseRequest = {
@@ -171,15 +183,16 @@ fun main(args: Array<String>) {
             title = "Kokako — HTTP/HTTPS Mock & Proxy Workbench",
             state = windowState,
             icon = appIcon?.let { BitmapPainter(it) },
+            onPreviewKeyEvent = { shortcutDispatcher.onPreviewKeyEvent(it) },
         ) {
             MenuBar {
                 Menu("File") {
-                    Item("Export All Flows to HAR...", shortcut = shortcut(Key.E)) {
-                        controller.exportHar(onlyChecked = false)
+                    Item("Export All Flows to HAR...", shortcut = menuShortcut(ShortcutAction.EXPORT_HAR)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.EXPORT_HAR)
                     }
                     Item("Export Root CA (.crt)...", onClick = { controller.exportCaCert(der = false) })
                     Separator()
-                    Item("Quit Kokako", shortcut = shortcut(Key.Q)) {
+                    Item("Quit Kokako", shortcut = quitShortcut) {
                         runtime.shutdown()
                         exitApplication()
                     }
@@ -187,60 +200,88 @@ fun main(args: Array<String>) {
                 Menu("Proxy") {
                     Item(
                         text = if (state.status.proxyRunning) "Pause Proxy Server" else "Start Proxy Server",
-                        onClick = { controller.toggleProxyServer() },
-                    )
+                        shortcut = menuShortcut(ShortcutAction.TOGGLE_PROXY_SERVER),
+                    ) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.TOGGLE_PROXY_SERVER)
+                    }
                     Item(
                         text = if (state.status.workMode == WorkMode.RECORD) "Switch to Normal Mode" else "Switch to Record Mode",
-                        shortcut = shortcut(Key.R),
+                        shortcut = menuShortcut(ShortcutAction.TOGGLE_RECORD_MODE),
                     ) {
-                        val next = if (state.status.workMode == WorkMode.RECORD) WorkMode.NORMAL else WorkMode.RECORD
-                        controller.setWorkMode(next)
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.TOGGLE_RECORD_MODE)
                     }
                     Item(
                         text = if (state.status.diffMode) "Disable Diff Mode" else "Enable Diff Mode",
-                        shortcut = shortcut(Key.D),
+                        shortcut = menuShortcut(ShortcutAction.TOGGLE_DIFF_MODE),
                     ) {
-                        controller.toggleDiffMode()
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.TOGGLE_DIFF_MODE)
                     }
-                    Item("Manage Excluded Hosts...") {
-                        controller.selectSection(NavSection.SETTINGS)
-                        controller.selectSettingsCategory(SettingsCategory.EXCLUSIONS)
+                    Item("Replay Selected Flow", shortcut = menuShortcut(ShortcutAction.REPLAY_SELECTED_FLOW)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.REPLAY_SELECTED_FLOW)
+                    }
+                    Item("Temp Mocks Drawer", shortcut = menuShortcut(ShortcutAction.TOGGLE_TEMP_MOCK_DRAWER)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.TOGGLE_TEMP_MOCK_DRAWER)
+                    }
+                    Item("Manage Excluded Hosts...", shortcut = menuShortcut(ShortcutAction.OPEN_EXCLUDED_HOSTS)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_EXCLUDED_HOSTS)
                     }
                     Separator()
-                    Item("Clear Captured Flows", shortcut = shortcut(Key.K)) {
-                        controller.clearFlows()
+                    Item("Clear Captured Flows", shortcut = menuShortcut(ShortcutAction.CLEAR_FLOWS)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.CLEAR_FLOWS)
                     }
                 }
                 Menu("View") {
-                    Item("Welcome / Introduction", shortcut = shortcut(Key.Zero)) {
-                        controller.selectSection(NavSection.WELCOME)
+                    Item("Welcome / Introduction", shortcut = menuShortcut(ShortcutAction.OPEN_WELCOME)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_WELCOME)
                     }
-                    Item("Inspector", shortcut = shortcut(Key.One)) { controller.selectSection(NavSection.INSPECTOR) }
-                    Item("Data Manager", shortcut = shortcut(Key.Two)) { controller.selectSection(NavSection.DATA_MANAGER) }
-                    Item("Extensions", shortcut = shortcut(Key.Three)) { controller.selectSection(NavSection.EXTENSIONS) }
-                    Item("Events", shortcut = shortcut(Key.Four)) { controller.selectSection(NavSection.EVENTS) }
-                    Item("Plugins", shortcut = shortcut(Key.Five)) { controller.selectSection(NavSection.PLUGINS) }
-                    Item("Settings", shortcut = shortcut(Key.Six)) { controller.selectSection(NavSection.SETTINGS) }
+                    Item("Inspector", shortcut = menuShortcut(ShortcutAction.OPEN_INSPECTOR)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_INSPECTOR)
+                    }
+                    Item("Data Manager", shortcut = menuShortcut(ShortcutAction.OPEN_DATA_MANAGER)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_DATA_MANAGER)
+                    }
+                    Item("Extensions", shortcut = menuShortcut(ShortcutAction.OPEN_EXTENSIONS)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_EXTENSIONS)
+                    }
+                    Item("Events", shortcut = menuShortcut(ShortcutAction.OPEN_EVENTS)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_EVENTS)
+                    }
+                    Item("Plugins", shortcut = menuShortcut(ShortcutAction.OPEN_PLUGINS)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_PLUGINS)
+                    }
+                    Item("Settings", shortcut = menuShortcut(ShortcutAction.OPEN_SETTINGS)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_SETTINGS)
+                    }
                     Separator()
-                    Item("Toggle Dark / Light Theme", shortcut = shortcut(Key.T)) {
-                        controller.toggleThemeMode()
+                    Item("Focus Search", shortcut = menuShortcut(ShortcutAction.FOCUS_SEARCH)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.FOCUS_SEARCH)
+                    }
+                    Item("Toggle Dark / Light Theme", shortcut = menuShortcut(ShortcutAction.TOGGLE_THEME)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.TOGGLE_THEME)
                     }
                     Item(
                         text = if (state.config.compactNavigationRail) "Show Navigation Labels" else "Icon-Only Navigation Rail",
-                        shortcut = shortcut(Key.B),
+                        shortcut = menuShortcut(ShortcutAction.TOGGLE_SIDEBAR),
                     ) {
-                        controller.toggleNavigationRailMode()
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.TOGGLE_SIDEBAR)
                     }
-                    Item("Notice Center", shortcut = shortcut(Key.N)) {
-                        controller.toggleNoticeDrawer()
+                    Item("Notice Center", shortcut = menuShortcut(ShortcutAction.TOGGLE_NOTICE_CENTER)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.TOGGLE_NOTICE_CENTER)
                     }
                 }
                 Menu("Help") {
                     Item("Introduction & Quick Start") {
                         controller.selectSection(NavSection.WELCOME)
                     }
-                    Item("Mobile Connect & CA QR Code") {
-                        controller.setShowQrModal(true)
+                    Item("Keyboard Shortcuts Cheatsheet", shortcut = menuShortcut(ShortcutAction.SHOW_SHORTCUTS_OVERLAY)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.SHOW_SHORTCUTS_OVERLAY)
+                    }
+                    Item("Configure Keyboard Shortcuts...") {
+                        controller.selectSection(NavSection.SETTINGS)
+                        controller.selectSettingsCategory(SettingsCategory.SHORTCUTS)
+                    }
+                    Item("Mobile Connect & CA QR Code", shortcut = menuShortcut(ShortcutAction.OPEN_QR_MODAL)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.OPEN_QR_MODAL)
                     }
                 }
             }
