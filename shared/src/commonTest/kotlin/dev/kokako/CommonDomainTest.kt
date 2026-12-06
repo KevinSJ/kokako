@@ -2,6 +2,7 @@ package dev.kokako
 
 import dev.kokako.curl.CurlGenerator
 import dev.kokako.filter.FlowSearchFilter
+import dev.kokako.filter.HeaderRuleEngine
 import dev.kokako.filter.HostExclusionMatcher
 import dev.kokako.filter.ProxyWhitelistMatcher
 import dev.kokako.filter.QuickFlowFilter
@@ -13,6 +14,9 @@ import dev.kokako.model.FlowRecord
 import dev.kokako.model.FlowRequest
 import dev.kokako.model.FlowResponse
 import dev.kokako.model.FlowSource
+import dev.kokako.model.HeaderOperation
+import dev.kokako.model.HeaderRule
+import dev.kokako.model.HeaderTarget
 import dev.kokako.model.HostExclusionRule
 import dev.kokako.model.KokakoConfig
 import dev.kokako.model.MockDataItem
@@ -281,5 +285,81 @@ class CommonDomainTest {
 
         val legacyDecoded = json.decodeFromString<KokakoConfig>("""{"proxyPort":4272,"mockPort":9090}""")
         assertFalse(legacyDecoded.compactNavigationRail)
+    }
+
+    @Test
+    fun headerRuleEngineSupportsMatchingSetAppendAndRemove() {
+        val rules =
+            listOf(
+                HeaderRule(
+                    id = "h1",
+                    urlPattern = "*api.demo.dev*",
+                    target = HeaderTarget.REQUEST,
+                    operation = HeaderOperation.SET,
+                    headerName = "Authorization",
+                    headerValue = "Bearer token-2",
+                ),
+                HeaderRule(
+                    id = "h2",
+                    urlPattern = "regex:^https://api\\.demo\\.dev/v1/",
+                    target = HeaderTarget.REQUEST,
+                    operation = HeaderOperation.APPEND,
+                    headerName = "X-Trace",
+                    headerValue = "chrome",
+                ),
+                HeaderRule(
+                    id = "h3",
+                    urlPattern = "*",
+                    target = HeaderTarget.REQUEST,
+                    operation = HeaderOperation.REMOVE,
+                    headerName = "X-Remove-Me",
+                ),
+                HeaderRule(
+                    id = "h4",
+                    urlPattern = "*",
+                    target = HeaderTarget.REQUEST,
+                    operation = HeaderOperation.SET,
+                    headerName = "X-Disabled",
+                    headerValue = "nope",
+                    enabled = false,
+                ),
+                HeaderRule(
+                    id = "h5",
+                    urlPattern = "*",
+                    target = HeaderTarget.RESPONSE,
+                    operation = HeaderOperation.SET,
+                    headerName = "Access-Control-Allow-Origin",
+                    headerValue = "*",
+                ),
+            )
+
+        val initial =
+            mapOf(
+                "authorization" to "Bearer old",
+                "x-trace" to "desktop",
+                "X-Remove-Me" to "secret",
+            )
+        val (modifiedReq, appliedReq) =
+            HeaderRuleEngine.apply(
+                url = "https://api.demo.dev/v1/orders",
+                target = HeaderTarget.REQUEST,
+                headers = initial,
+                rules = rules,
+            )
+        assertEquals(3, appliedReq.size)
+        assertEquals("Bearer token-2", modifiedReq["Authorization"])
+        assertEquals("desktop, chrome", modifiedReq["x-trace"])
+        assertFalse(modifiedReq.containsKey("X-Remove-Me"))
+        assertFalse(modifiedReq.containsKey("X-Disabled"))
+
+        val (modifiedResp, appliedResp) =
+            HeaderRuleEngine.apply(
+                url = "https://api.demo.dev/v1/orders",
+                target = HeaderTarget.RESPONSE,
+                headers = mapOf("Content-Type" to "application/json"),
+                rules = rules,
+            )
+        assertEquals(1, appliedResp.size)
+        assertEquals("*", modifiedResp["Access-Control-Allow-Origin"])
     }
 }

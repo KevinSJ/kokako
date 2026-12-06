@@ -124,7 +124,7 @@ data class FlowRecord(
     val serverRespTime: Double = 0.0,
 ) {
     val durationMs: Long get() = (durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
-    val isModified: Boolean get() = actions.any { it.type == "modifier" || it.id.startsWith("mod") }
+    val isModified: Boolean get() = actions.any { it.type == "modifier" || it.type == "header" || it.id.startsWith("mod") }
     val isDiff: Boolean get() = proxyResponse != null
     val isKilled: Boolean get() = status == "kill" || source == FlowSource.KILL
     val isError: Boolean get() = isKilled || response.code >= 400

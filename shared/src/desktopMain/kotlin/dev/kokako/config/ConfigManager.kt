@@ -1,5 +1,6 @@
 package dev.kokako.config
 
+import dev.kokako.model.HeaderRule
 import dev.kokako.model.HostExclusionRule
 import dev.kokako.model.KokakoConfig
 import dev.kokako.platform.PlatformInfo
@@ -121,6 +122,37 @@ class ConfigManager(
     fun removeExcludeHost(id: String): KokakoConfig =
         update { cfg ->
             cfg.copy(excludeHosts = cfg.excludeHosts.filterNot { it.id == id })
+        }
+
+    fun upsertHeaderRule(rule: HeaderRule): KokakoConfig =
+        update { cfg ->
+            val cleanName = rule.headerName.trim()
+            if (cleanName.isEmpty()) return@update cfg
+            val cleanId = rule.id.ifBlank { "hdr-${System.currentTimeMillis()}-${cfg.headerRules.size}" }
+            val normalized = rule.copy(id = cleanId, headerName = cleanName)
+            val exists = cfg.headerRules.any { it.id == cleanId }
+            val next =
+                if (exists) {
+                    cfg.headerRules.map { if (it.id == cleanId) normalized else it }
+                } else {
+                    cfg.headerRules + normalized
+                }
+            cfg.copy(headerRules = next)
+        }
+
+    fun toggleHeaderRule(id: String): KokakoConfig =
+        update { cfg ->
+            cfg.copy(
+                headerRules =
+                    cfg.headerRules.map {
+                        if (it.id == id) it.copy(enabled = !it.enabled) else it
+                    },
+            )
+        }
+
+    fun removeHeaderRule(id: String): KokakoConfig =
+        update { cfg ->
+            cfg.copy(headerRules = cfg.headerRules.filterNot { it.id == id })
         }
 
     private fun saveInternal(cfg: KokakoConfig) {

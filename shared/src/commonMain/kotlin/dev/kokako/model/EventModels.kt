@@ -89,6 +89,31 @@ data class ProxyHeaderMapping(
 )
 
 @Serializable
+enum class HeaderTarget {
+    REQUEST,
+    RESPONSE,
+}
+
+@Serializable
+enum class HeaderOperation {
+    SET,
+    APPEND,
+    REMOVE,
+}
+
+@Serializable
+data class HeaderRule(
+    val id: String,
+    val name: String = "",
+    val urlPattern: String = "*",
+    val target: HeaderTarget = HeaderTarget.REQUEST,
+    val operation: HeaderOperation = HeaderOperation.SET,
+    val headerName: String,
+    val headerValue: String = "",
+    val enabled: Boolean = true,
+)
+
+@Serializable
 data class KokakoConfig(
     val version: String = KokakoBuildInfo.VERSION,
     val proxyPort: Int = 4272,
@@ -96,6 +121,7 @@ data class KokakoConfig(
     val mockDataDir: String = "",
     val proxyFilters: List<String> = emptyList(),
     val excludeHosts: List<HostExclusionRule> = emptyList(),
+    val headerRules: List<HeaderRule> = emptyList(),
     val proxyHeaders: ProxyHeaderMapping = ProxyHeaderMapping(),
     val strictAndMatching: Boolean = true,
     val enableTemplateRendering: Boolean = true,

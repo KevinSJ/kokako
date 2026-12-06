@@ -8,13 +8,18 @@ import dev.kokako.dm.SnapshotArchiver
 import dev.kokako.extension.ExtensionEngine
 import dev.kokako.har.HarExporter
 import dev.kokako.model.BandwidthPreset
+import dev.kokako.model.HeaderOperation
+import dev.kokako.model.HeaderRule
+import dev.kokako.model.HeaderTarget
 import dev.kokako.model.KokakoBuildInfo
 import dev.kokako.model.MockDataItem
 import dev.kokako.model.MockLabel
+import dev.kokako.model.TempMockItem
 import dev.kokako.model.WorkMode
 import dev.kokako.platform.PlatformInfo
 import dev.kokako.plugin.PluginManager
 import dev.kokako.proxy.FlowPipeline
+import dev.kokako.rpc.KokakoRpcHandler
 import dev.kokako.store.EventBus
 import dev.kokako.store.FlowStore
 import dev.kokako.store.NoticeCenter
@@ -86,6 +91,16 @@ class KokakoApiServer(
             isLenient = true
         }
 
+    val rpcHandler =
+        KokakoRpcHandler(
+            configManager = configManager,
+            dataManager = dataManager,
+            flowStore = flowStore,
+            pipeline = pipeline,
+            proxyPortProvider = proxyPortProvider,
+            mockPortProvider = { _boundPort.value.takeIf { it > 0 } ?: configManager.config.value.mockPort },
+        )
+
     private var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
     private val _isRunning = MutableStateFlow(false)
@@ -110,8 +125,10 @@ class KokakoApiServer(
                     allowMethod(HttpMethod.Put)
                     allowMethod(HttpMethod.Delete)
                     allowMethod(HttpMethod.Options)
+                    allowNonSimpleContentTypes = true
                     allowHeader(HttpHeaders.ContentType)
                     allowHeader(HttpHeaders.Authorization)
+                    allowHeader(HttpHeaders.Accept)
                 }
 
                 routing {
@@ -886,6 +903,106 @@ class KokakoApiServer(
                             pluginManager.apiCoverage.reset()
                             call.respondOk()
                         }
+
+                        // --- Header Rules & Temp Mocks REST ---
+                        get("/header_rules") {
+                            call.respondOk(
+                                "data" to
+                                    buildJsonArray {
+                                        configManager.config.value.headerRules.forEach {
+                                            add(json.encodeToJsonElement(HeaderRule.serializer(), it))
+                                        }
+                                    },
+                            )
+                        }
+                        post("/header_rules") {
+                            val body = call.receiveJsonObject()
+                            val headerName =
+                                body["headerName"]
+                                    ?.jsonPrimitive
+                                    ?.content
+                                    .orEmpty()
+                                    .trim()
+                            if (headerName.isEmpty()) {
+                                call.respondFail("headerName is required")
+                            } else {
+                                val rule =
+                                    HeaderRule(
+                                        id =
+                                            body["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                                                ?: "hdr-${System.currentTimeMillis()}",
+                                        name = body["name"]?.jsonPrimitive?.content.orEmpty(),
+                                        urlPattern = body["urlPattern"]?.jsonPrimitive?.content?.ifBlank { "*" } ?: "*",
+                                        target =
+                                            runCatching {
+                                                HeaderTarget.valueOf(body["target"]?.jsonPrimitive?.content?.uppercase() ?: "REQUEST")
+                                            }.getOrDefault(HeaderTarget.REQUEST),
+                                        operation =
+                                            runCatching {
+                                                HeaderOperation.valueOf(body["operation"]?.jsonPrimitive?.content?.uppercase() ?: "SET")
+                                            }.getOrDefault(HeaderOperation.SET),
+                                        headerName = headerName,
+                                        headerValue = body["headerValue"]?.jsonPrimitive?.content.orEmpty(),
+                                        enabled = body["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
+                                    )
+                                val updated = configManager.upsertHeaderRule(rule)
+                                call.respondOk(
+                                    "data" to
+                                        buildJsonArray {
+                                            updated.headerRules.forEach { add(json.encodeToJsonElement(HeaderRule.serializer(), it)) }
+                                        },
+                                )
+                            }
+                        }
+                        put("/header_rules/{id}/toggle") {
+                            val id = call.parameters["id"].orEmpty()
+                            val updated = configManager.toggleHeaderRule(id)
+                            call.respondOk(
+                                "data" to
+                                    buildJsonArray {
+                                        updated.headerRules.forEach { add(json.encodeToJsonElement(HeaderRule.serializer(), it)) }
+                                    },
+                            )
+                        }
+                        delete("/header_rules/{id}") {
+                            val id = call.parameters["id"].orEmpty()
+                            configManager.removeHeaderRule(id)
+                            call.respondOk()
+                        }
+
+                        get("/temp_mocks") {
+                            call.respondOk(
+                                "data" to
+                                    buildJsonArray {
+                                        dataManager.tempMockStore.items.value.forEach {
+                                            add(json.encodeToJsonElement(TempMockItem.serializer(), it))
+                                        }
+                                    },
+                            )
+                        }
+                        post("/temp_mocks") {
+                            val body = call.receiveJsonObject()
+                            val item = json.decodeFromJsonElement(TempMockItem.serializer(), body)
+                            dataManager.tempMockStore.addOrUpdate(item)
+                            call.respondOk("data" to json.encodeToJsonElement(TempMockItem.serializer(), item))
+                        }
+                        put("/temp_mocks/{id}/toggle") {
+                            val id = call.parameters["id"].orEmpty()
+                            dataManager.tempMockStore.toggleEnabled(id)
+                            call.respondOk()
+                        }
+                        delete("/temp_mocks/{id}") {
+                            val id = call.parameters["id"].orEmpty()
+                            dataManager.tempMockStore.delete(setOf(id))
+                            call.respondOk()
+                        }
+
+                        // --- JSON-RPC 2.0 (Chrome Extension / Native Messaging Bridge) ---
+                        post("/rpc") {
+                            val raw = call.receiveText()
+                            val resp = withContext(Dispatchers.IO) { rpcHandler.handleJson(raw) }
+                            call.respondText(resp, ContentType.Application.Json, HttpStatusCode.OK)
+                        }
                     }
                 }
             }
@@ -925,25 +1042,84 @@ class KokakoApiServer(
         val uriPath = call.request.uri.substringAfter("/mock", "")
         val query = call.request.queryString()
         val rawTarget = uriPath.removePrefix("/")
-
-        val fullUrl =
+        val normalizedTarget =
             when {
-                rawTarget.startsWith("http://", ignoreCase = true) || rawTarget.startsWith("https://", ignoreCase = true) -> {
-                    rawTarget
+                rawTarget.startsWith("https:/", ignoreCase = true) && !rawTarget.startsWith("https://", ignoreCase = true) -> {
+                    "https://" + rawTarget.substring("https:/".length).trimStart('/')
+                }
+
+                rawTarget.startsWith("http:/", ignoreCase = true) && !rawTarget.startsWith("http://", ignoreCase = true) -> {
+                    "http://" + rawTarget.substring("http:/".length).trimStart('/')
                 }
 
                 else -> {
-                    val scheme = reqHeaders.entries.firstOrNull { it.key.equals(cfg.proxyHeaders.scheme, true) }?.value ?: "http"
-                    val host =
-                        reqHeaders.entries.firstOrNull { it.key.equals(cfg.proxyHeaders.host, true) }?.value
-                            ?: reqHeaders.entries.firstOrNull { it.key.equals("Host", true) }?.value
-                            ?: "localhost"
-                    val portVal = reqHeaders.entries.firstOrNull { it.key.equals(cfg.proxyHeaders.port, true) }?.value
-                    val authority = if (!portVal.isNullOrBlank() && !host.contains(':')) "$host:$portVal" else host
-                    val pathOnly = ("/" + rawTarget.substringBefore('?')).replace("//", "/")
-                    val qs = if (query.isNotBlank()) "?$query" else ""
-                    "$scheme://$authority$pathOnly$qs"
+                    rawTarget
                 }
+            }
+
+        val headerHost =
+            reqHeaders.entries
+                .firstOrNull { it.key.equals(cfg.proxyHeaders.host, true) }
+                ?.value
+                ?.trim()
+        val (resolvedUrl, resolvedAllowUpstream) =
+            when {
+                normalizedTarget.startsWith("http://", ignoreCase = true) ||
+                    normalizedTarget.startsWith("https://", ignoreCase = true) -> {
+                    normalizedTarget to true
+                }
+
+                !headerHost.isNullOrEmpty() -> {
+                    val scheme =
+                        reqHeaders.entries
+                            .firstOrNull { it.key.equals(cfg.proxyHeaders.scheme, true) }
+                            ?.value
+                            ?.trim()
+                            ?.lowercase()
+                            ?.ifEmpty { "http" }
+                            ?: "http"
+                    val originPort =
+                        reqHeaders.entries
+                            .firstOrNull { it.key.equals(cfg.proxyHeaders.port, true) }
+                            ?.value
+                            ?.trim()
+                            .orEmpty()
+                    val isDefaultPort =
+                        (scheme == "http" && originPort == "80") ||
+                            (scheme == "https" && originPort == "443")
+                    val authority =
+                        if (originPort.isNotEmpty() && !headerHost.contains(':') && !isDefaultPort) {
+                            "$headerHost:$originPort"
+                        } else {
+                            headerHost
+                        }
+                    val pathOnly = ("/" + rawTarget.substringBefore('?')).replace(Regex("/+"), "/")
+                    val qs = if (query.isNotBlank()) "?$query" else ""
+                    "$scheme://$authority$pathOnly$qs" to true
+                }
+
+                else -> {
+                    val pathOnly = ("/" + rawTarget.substringBefore('?')).replace(Regex("/+"), "/")
+                    val qs = if (query.isNotBlank()) "?$query" else ""
+                    "$pathOnly$qs" to false
+                }
+            }
+
+        val allowUpstream =
+            if (!resolvedAllowUpstream) {
+                false
+            } else {
+                val parsedUri = runCatching { java.net.URI(resolvedUrl) }.getOrNull()
+                val targetHost = parsedUri?.host?.lowercase().orEmpty()
+                val targetPort =
+                    when {
+                        parsedUri == null -> -1
+                        parsedUri.port > 0 -> parsedUri.port
+                        parsedUri.scheme.equals("https", true) -> 443
+                        else -> 80
+                    }
+                val mockPort = _boundPort.value
+                !(targetHost in setOf("127.0.0.1", "localhost") && mockPort > 0 && targetPort == mockPort)
             }
 
         val bodyBytes = call.receive<ByteArray>()
@@ -951,15 +1127,22 @@ class KokakoApiServer(
         val flowReq =
             FlowPipeline.buildFlowRequest(
                 method = call.request.httpMethod.value,
-                fullUrl = fullUrl,
+                fullUrl = resolvedUrl,
                 headers = reqHeaders,
                 bodyBytes = bodyBytes,
                 contentType = contentType,
             )
+        val clientAddr =
+            reqHeaders.entries
+                .firstOrNull { it.key.equals("Lyrebird-Client-Address", true) }
+                ?.value
+                ?.trim()
+                ?.ifEmpty { null }
+                ?: "127.0.0.1"
 
         val result =
             withContext(Dispatchers.IO) {
-                pipeline.process(flowReq, clientAddress = "127.0.0.1")
+                pipeline.process(flowReq, clientAddress = clientAddr, allowUpstreamProxy = allowUpstream)
             }
 
         val resp = result.flow.response

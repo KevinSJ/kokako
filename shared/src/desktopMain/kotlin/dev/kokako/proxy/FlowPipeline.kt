@@ -4,6 +4,7 @@ import dev.kokako.config.ConfigManager
 import dev.kokako.dm.DataManager
 import dev.kokako.extension.ExtensionEngine
 import dev.kokako.extension.HookPhase
+import dev.kokako.filter.HeaderRuleEngine
 import dev.kokako.filter.HostExclusionMatcher
 import dev.kokako.filter.ProxyWhitelistMatcher
 import dev.kokako.model.FlowAction
@@ -11,6 +12,7 @@ import dev.kokako.model.FlowRecord
 import dev.kokako.model.FlowRequest
 import dev.kokako.model.FlowResponse
 import dev.kokako.model.FlowSource
+import dev.kokako.model.HeaderTarget
 import dev.kokako.model.WorkMode
 import dev.kokako.plugin.PluginManager
 import dev.kokako.store.EventBus
@@ -66,17 +68,28 @@ class FlowPipeline(
     fun process(
         request: FlowRequest,
         clientAddress: String = "127.0.0.1",
+        allowUpstreamProxy: Boolean = true,
     ): PipelineExecutionResult {
         val cfg = configManager.config.value
+        val extraSkip =
+            setOf(
+                cfg.proxyHeaders.scheme.lowercase(),
+                cfg.proxyHeaders.host.lowercase(),
+                cfg.proxyHeaders.port.lowercase(),
+                "lyrebird-client-address",
+            )
         val startNs = System.nanoTime()
         val startEpoch = System.currentTimeMillis() / 1000.0
         val portNum = request.port.toIntOrNull()
 
         // 1. Host Exclusion or Whitelist bypass (pass straight to upstream without recording/mocking)
-        if (HostExclusionMatcher.isExcluded(request.host, portNum, cfg.excludeHosts) ||
-            !ProxyWhitelistMatcher.shouldIntercept(request.url, cfg.proxyFilters)
+        if (allowUpstreamProxy &&
+            (
+                HostExclusionMatcher.isExcluded(request.host, portNum, cfg.excludeHosts) ||
+                    !ProxyWhitelistMatcher.shouldIntercept(request.url, cfg.proxyFilters)
+            )
         ) {
-            val direct = upstreamClient.execute(request, cfg.verifyUpstreamSsl)
+            val direct = upstreamClient.execute(request, cfg.verifyUpstreamSsl, extraSkipHeaders = extraSkip)
             val bypassedFlow =
                 FlowRecord(
                     id = UUID.randomUUID().toString(),
@@ -106,9 +119,32 @@ class FlowPipeline(
                 serverReqTime = startEpoch,
             )
 
-        // 2. Request decoders & modifiers
+        // 2. Request decoders, modifiers & browser/desktop header rules
         flow = extensionEngine.runFlowHooks(HookPhase.DECODER, flow)
         flow = extensionEngine.runFlowHooks(HookPhase.ON_REQUEST, flow)
+        val (modifiedReqHeaders, appliedReqRules) =
+            HeaderRuleEngine.apply(
+                url = flow.request.url,
+                target = HeaderTarget.REQUEST,
+                headers = flow.request.headers,
+                rules = cfg.headerRules,
+            )
+        if (appliedReqRules.isNotEmpty()) {
+            val headerActions =
+                appliedReqRules.map { rule ->
+                    FlowAction(
+                        id = "header-${rule.id}",
+                        name = rule.name.ifBlank { "${rule.operation.name} ${rule.headerName}" },
+                        type = "header",
+                        detail = "REQUEST ${rule.operation.name} ${rule.headerName}",
+                    )
+                }
+            flow =
+                flow.copy(
+                    request = flow.request.copy(headers = modifiedReqHeaders),
+                    actions = flow.actions + headerActions,
+                )
+        }
         flow = extensionEngine.runFlowHooks(HookPhase.ENCODER, flow)
 
         if (flow.isKilled) {
@@ -168,8 +204,8 @@ class FlowPipeline(
 
             // Diff Mode: simultaneously fetch real server response for side-by-side comparison
             val realDiffResponse =
-                if (_diffMode.value) {
-                    upstreamClient.execute(flow.request, cfg.verifyUpstreamSsl).response
+                if (_diffMode.value && allowUpstreamProxy) {
+                    upstreamClient.execute(flow.request, cfg.verifyUpstreamSsl, extraSkipHeaders = extraSkip).response
                 } else {
                     null
                 }
@@ -187,10 +223,35 @@ class FlowPipeline(
                     apiDiffConfig = mockHit.data.apiDiffConfig,
                     size = rawRespBytes.size.toLong(),
                 )
+        } else if (!allowUpstreamProxy) {
+            val notFoundJson =
+                """{"code":3000,"message":"No mock rule matched and no upstream target (URL path or ${cfg.proxyHeaders.host} header) was provided"}"""
+            rawRespBytes = notFoundJson.toByteArray(Charsets.UTF_8)
+            val errResp =
+                FlowResponse(
+                    code = 404,
+                    reason = "Not Found",
+                    headers =
+                        mapOf(
+                            "Content-Type" to "application/json",
+                            "lyrebird" to "mock",
+                            "Content-Length" to rawRespBytes.size.toString(),
+                        ),
+                    timestamp = System.currentTimeMillis() / 1000.0,
+                    data = notFoundJson,
+                    mock = "mock",
+                    size = rawRespBytes.size.toLong(),
+                )
+            flow =
+                flow.copy(
+                    source = FlowSource.MOCK,
+                    response = errResp,
+                    size = rawRespBytes.size.toLong(),
+                )
         } else {
             // 4. Proxy to upstream server
             flow = extensionEngine.runFlowHooks(HookPhase.ON_REQUEST_UPSTREAM, flow)
-            val upstream = upstreamClient.execute(flow.request, cfg.verifyUpstreamSsl)
+            val upstream = upstreamClient.execute(flow.request, cfg.verifyUpstreamSsl, extraSkipHeaders = extraSkip)
             rawRespBytes = upstream.rawBytes
 
             flow =
@@ -208,6 +269,31 @@ class FlowPipeline(
             if (_workMode.value == WorkMode.RECORD && dataManager.activatedGroupId.value != null) {
                 runCatching { dataManager.saveFlowToGroup(flow, dataManager.activatedGroupId.value) }
             }
+        }
+
+        // 4b. Browser/desktop response header rules
+        val (modifiedRespHeaders, appliedRespRules) =
+            HeaderRuleEngine.apply(
+                url = flow.request.url,
+                target = HeaderTarget.RESPONSE,
+                headers = flow.response.headers,
+                rules = configManager.config.value.headerRules,
+            )
+        if (appliedRespRules.isNotEmpty()) {
+            val headerActions =
+                appliedRespRules.map { rule ->
+                    FlowAction(
+                        id = "header-${rule.id}",
+                        name = rule.name.ifBlank { "${rule.operation.name} ${rule.headerName}" },
+                        type = "header",
+                        detail = "RESPONSE ${rule.operation.name} ${rule.headerName}",
+                    )
+                }
+            flow =
+                flow.copy(
+                    response = flow.response.copy(headers = modifiedRespHeaders),
+                    actions = flow.actions + headerActions,
+                )
         }
 
         // 5. Post-response modifiers

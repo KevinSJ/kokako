@@ -35,7 +35,9 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run linter and tests
-        run: ./gradlew ktlintCheck check --no-daemon
+        run: |
+          ./gradlew ktlintCheck check --no-daemon
+          node --test chrome-extension/tests/extension.test.mjs
 
       - name: Build Linux deb and app distributable
         run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable --no-daemon
@@ -48,7 +50,20 @@ jobs:
           DEB_FILE=$(find composeApp/build/compose/binaries/main/deb -name '*.deb' | head -n 1)
           cp "$DEB_FILE" "release-assets/Kokako-${TAG}-linux-x64.deb"
           tar -czf "release-assets/Kokako-${TAG}-linux-x64.tar.gz" -C composeApp/build/compose/binaries/main/app .
-          (cd release-assets && sha256sum "Kokako-${TAG}-linux-x64.deb" "Kokako-${TAG}-linux-x64.tar.gz" > SHA256SUMS-linux.txt)
+          python3 - <<PY
+          import os, zipfile
+          out_zip = "release-assets/Kokako-Chrome-Extension-${TAG}.zip"
+          with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+              for root, _, files in os.walk("chrome-extension"):
+                  rel_dir = os.path.relpath(root, "chrome-extension")
+                  if rel_dir == "tests" or rel_dir.startswith("tests" + os.sep):
+                      continue
+                  for f in sorted(files):
+                      full = os.path.join(root, f)
+                      arc = os.path.relpath(full, "chrome-extension")
+                      zf.write(full, arc)
+          PY
+          (cd release-assets && sha256sum "Kokako-${TAG}-linux-x64.deb" "Kokako-${TAG}-linux-x64.tar.gz" "Kokako-Chrome-Extension-${TAG}.zip" > SHA256SUMS-linux.txt)
           ls -lh release-assets
 
       - name: Upload Linux artifacts

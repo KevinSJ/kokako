@@ -121,12 +121,22 @@ Kokako --proxy 4272 --mock 9090 --data ./mock_data --config ./conf.json
 Kokako --headless --proxy 4272 --mock 9090
 ```
 
-### Automation REST API (`http://localhost:9090/api`)
-Kokako preserves Lyrebird-compatible endpoints while adding HAR & Host Exclusion endpoints:
+### Chrome Companion Extension (`chrome-extension/`)
+Manage mocks and modify HTTP request/response headers directly inside Google Chrome / Chromium / Brave / Edge:
+- **Dual Transport**: Communicates over **Chrome Native Messaging (`dev.kokako.native_host`)** or **JSON-RPC 2.0 (`POST http://127.0.0.1:9090/api/rpc`)** with automatic fallback.
+- **In-Browser Mock Builder**: Create instant Temp Mocks or persistent Group Mocks directly from the active tab or the **Kokako** DevTools panel (**Send as Mock**).
+- **Live Request & Response Header Rules**: Add `SET`, `APPEND`, and `REMOVE` rules synchronized with both Kokako's proxy pipeline and Chrome `declarativeNetRequest`.
+- **Install**: Open `chrome://extensions` → **Developer mode** → **Load unpacked** → select [`chrome-extension/`](chrome-extension/). Register Native Messaging via **Settings → Browser & Headers** inside Kokako or `./chrome-extension/native-host/install-native-host.sh <EXTENSION_ID>`.
+
+### Automation REST & JSON-RPC API (`http://localhost:9090/api`)
+Kokako preserves Lyrebird-compatible endpoints while adding HAR, Host Exclusion, Header Rules, and JSON-RPC 2.0 endpoints:
+- `POST /api/rpc` (JSON-RPC 2.0 for Chrome Extension & Native Messaging: `system.*`, `flows.*`, `mocks.*`, `headers.*`, `exclusions.*`, `proxy.*`)
 - `GET /api/status`, `GET/PUT /api/conf`
 - `GET/DELETE /api/flow`, `POST /api/flow/save`, `POST /api/flow/{id}/replay`
 - `GET/POST /api/har/export`
 - `GET/POST /api/exclude_hosts`, `DELETE /api/exclude_hosts/{id}`
+- `GET/POST /api/header_rules`, `PUT /api/header_rules/{id}/toggle`, `DELETE /api/header_rules/{id}`
+- `GET/POST /api/temp_mocks`, `PUT /api/temp_mocks/{id}/toggle`, `DELETE /api/temp_mocks/{id}`
 - `GET /api/tree`, `POST/GET/PUT/DELETE /api/group`, `POST/GET/PUT/DELETE /api/data`
 - `PUT /api/mock/{id}/activate`, `PUT /api/mock/{id}/deactivate`, `POST /api/mock_by_name`
 - `GET/PUT /api/mode`, `GET/PUT /api/diffmode`, `GET/PUT /api/bandwidth`

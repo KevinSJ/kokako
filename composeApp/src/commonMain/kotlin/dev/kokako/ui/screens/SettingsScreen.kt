@@ -46,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.kokako.filter.HostExclusionMatcher
+import dev.kokako.model.HeaderOperation
+import dev.kokako.model.HeaderRule
+import dev.kokako.model.HeaderTarget
 import dev.kokako.model.ThemeMode
 import dev.kokako.ui.components.CodeLanguage
 import dev.kokako.ui.components.CompactActionButton
@@ -99,6 +102,7 @@ fun SettingsScreen(
                 when (state.activeSettingsCategory) {
                     SettingsCategory.PROXY -> ProxySettingsPane(state, actions)
                     SettingsCategory.EXCLUSIONS -> HostExclusionSettingsPane(state, actions)
+                    SettingsCategory.BROWSER_EXTENSION -> BrowserAndHeadersSettingsPane(state, actions)
                     SettingsCategory.CERTIFICATES -> CertificateSettingsPane(state, actions)
                     SettingsCategory.MOCK -> MockBehaviorSettingsPane(state, actions)
                     SettingsCategory.APPEARANCE -> AppearanceSettingsPane(state, actions)
@@ -176,6 +180,77 @@ private fun ProxySettingsPane(
                 CompactActionButton("Save Whitelist", Icons.Rounded.Save, active = true) {
                     val filters = whitelistText.lines().map { it.trim() }.filter { it.isNotEmpty() }
                     actions.updateProxyWhitelist(filters)
+                }
+            }
+        }
+
+        // Direct-Connect Routing (No System Proxy)
+        var schemeHeader by remember(state.config.proxyHeaders) { mutableStateOf(state.config.proxyHeaders.scheme) }
+        var hostHeader by remember(state.config.proxyHeaders) { mutableStateOf(state.config.proxyHeaders.host) }
+        var portHeader by remember(state.config.proxyHeaders) { mutableStateOf(state.config.proxyHeaders.port) }
+        val directBaseUrl = "http://${state.status.ip}:${state.status.mockPort}/mock/"
+
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                    .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Direct-Connect Routing (No System Proxy)",
+                    color = c.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                CompactActionButton("Copy /mock/ URL", Icons.Rounded.ContentCopy) {
+                    actions.copyToClipboard(directBaseUrl, "Copied direct-connect /mock/ URL")
+                }
+            }
+            Text(
+                "Route app traffic directly to $directBaseUrl without setting a system/device proxy:\n" +
+                    "• URL Path mode: ${directBaseUrl}https://api.example.com/v1/items\n" +
+                    "• Header mode: ${directBaseUrl}v1/items with ${hostHeader.ifBlank {
+                        "MKOriginHost"
+                    }} (+ ${schemeHeader.ifBlank { "MKScheme" }} / ${portHeader.ifBlank { "MKOriginPort" }})",
+                color = c.textSecondary,
+                fontSize = 11.5.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = schemeHeader,
+                    onValueChange = { schemeHeader = it },
+                    label = { Text("Scheme Header") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = hostHeader,
+                    onValueChange = { hostHeader = it },
+                    label = { Text("Origin Host Header") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = portHeader,
+                    onValueChange = { portHeader = it },
+                    label = { Text("Origin Port Header") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                CompactActionButton("Save Routing Headers", Icons.Rounded.Save, active = true) {
+                    actions.updateProxyHeaders(schemeHeader, hostHeader, portHeader)
                 }
             }
         }
@@ -327,6 +402,192 @@ private fun HostExclusionSettingsPane(
                                 Switch(checked = rule.enabled, onCheckedChange = { actions.toggleExcludeHost(rule.id) })
                                 CompactIconButton(Icons.Rounded.DeleteOutline, "Remove", tint = c.error) {
                                     actions.removeExcludeHost(rule.id)
+                                }
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(c.border.copy(alpha = 0.45f)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserAndHeadersSettingsPane(
+    state: KokakoUiState,
+    actions: KokakoActions,
+) {
+    val c = KokakoTheme.colors
+    var extId by remember { mutableStateOf("") }
+    var target by remember { mutableStateOf(HeaderTarget.REQUEST) }
+    var operation by remember { mutableStateOf(HeaderOperation.SET) }
+    var urlPattern by remember { mutableStateOf("*") }
+    var headerName by remember { mutableStateOf("") }
+    var headerValue by remember { mutableStateOf("") }
+    val rpcUrl = "http://127.0.0.1:${state.status.mockPort}/api/rpc"
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Chrome Companion & Header Rules", color = c.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Manage request/response header transforms synced live with the Kokako Companion Chrome extension " +
+                "via Chrome Native Messaging (dev.kokako.native_host) or JSON-RPC 2.0.",
+            color = c.textSecondary,
+            fontSize = 12.sp,
+        )
+
+        // Chrome Native Messaging & RPC Card
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "JSON-RPC Endpoint: $rpcUrl",
+                    color = c.accentCyan,
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+                CompactActionButton("Copy RPC URL", Icons.Rounded.ContentCopy) {
+                    actions.copyToClipboard(rpcUrl, "Copied JSON-RPC URL")
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = extId,
+                    onValueChange = { extId = it },
+                    label = { Text("Chrome Extension ID (from chrome://extensions)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                CompactActionButton("Install Native Host", Icons.Rounded.Download, active = true) {
+                    actions.installNativeMessagingHost(extId)
+                }
+            }
+        }
+
+        // Add Header Rule Composer
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            HeaderTarget.entries.forEach { t ->
+                CompactActionButton(t.name, active = target == t) { target = t }
+            }
+            HeaderOperation.entries.forEach { op ->
+                CompactActionButton(op.name, active = operation == op) { operation = op }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = urlPattern,
+                onValueChange = { urlPattern = it },
+                label = { Text("URL Filter (* or regex:...)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = headerName,
+                onValueChange = { headerName = it },
+                label = { Text("Header Name") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = headerValue,
+                onValueChange = { headerValue = it },
+                label = { Text("Header Value") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            CompactActionButton("Add Header Rule", Icons.Rounded.Add, active = true) {
+                if (headerName.isNotBlank()) {
+                    actions.upsertHeaderRule(
+                        HeaderRule(
+                            id = "",
+                            name = "${target.name} ${operation.name} ${headerName.trim()}",
+                            urlPattern = urlPattern.trim().ifEmpty { "*" },
+                            target = target,
+                            operation = operation,
+                            headerName = headerName.trim(),
+                            headerValue = headerValue,
+                            enabled = true,
+                        ),
+                    )
+                    headerName = ""
+                    headerValue = ""
+                }
+            }
+        }
+
+        // Rules List
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(10.dp)),
+        ) {
+            if (state.config.headerRules.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "No header modification rules yet. Add one here or directly from Chrome.",
+                        color = c.textMuted,
+                        fontSize = 12.5.sp,
+                    )
+                }
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(state.config.headerRules, key = { it.id }) { rule ->
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SourcePill(
+                                    text = rule.target.name,
+                                    bg = if (rule.target == HeaderTarget.REQUEST) c.primarySoft else c.proxyBg,
+                                    fg = if (rule.target == HeaderTarget.REQUEST) c.primary else c.proxyFg,
+                                )
+                                SourcePill(rule.operation.name, c.surfaceElevated, c.accentCyan)
+                                Column {
+                                    Text(
+                                        text =
+                                            if (rule.operation == HeaderOperation.REMOVE) {
+                                                rule.headerName
+                                            } else {
+                                                "${rule.headerName}: ${rule.headerValue}"
+                                            },
+                                        color = c.textPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                    Text(
+                                        "URL: ${rule.urlPattern}",
+                                        color = c.textMuted,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Switch(checked = rule.enabled, onCheckedChange = { actions.toggleHeaderRule(rule.id) })
+                                CompactIconButton(Icons.Rounded.DeleteOutline, "Remove", tint = c.error) {
+                                    actions.deleteHeaderRule(rule.id)
                                 }
                             }
                         }

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kokako DevTools Panel</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body style="padding: 10px; min-height: 100vh; display: flex; flex-direction: column; gap: 10px;">
+  <div class="topbar" style="border: 1px solid var(--border); border-radius: 9px;">
+    <div class="brand">
+      <img src="../icons/icon32.png" alt="Kokako" />
+      <div>
+        <div class="brand-title">Kokako DevTools Workbench</div>
+        <div class="brand-sub">Click any captured browser request to mock it or inject headers in Kokako</div>
+      </div>
+    </div>
+    <div class="field-row">
+      <button class="btn btn-sm" id="btnClearPanel" type="button">Clear List</button>
+      <span class="pill err" id="panelConnPill"><span class="dot"></span><span id="panelConnLabel">Offline</span></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Quick Header Modifier (Synced to Kokako &amp; Chrome DNR)</span>
+    </div>
+    <div class="field-row">
+      <select id="pHdrTarget" style="width:110px;">
+        <option value="REQUEST">REQUEST</option>
+        <option value="RESPONSE">RESPONSE</option>
+      </select>
+      <select id="pHdrOp" style="width:105px;">
+        <option value="SET">SET</option>
+        <option value="APPEND">APPEND</option>
+        <option value="REMOVE">REMOVE</option>
+      </select>
+      <input id="pHdrUrl" type="text" class="mono" value="*" placeholder="URL pattern" style="flex:1;" />
+      <input id="pHdrName" type="text" class="mono" placeholder="Header Name" style="flex:1;" />
+      <input id="pHdrVal" type="text" class="mono" placeholder="Header Value" style="flex:1;" />
+      <button class="btn btn-primary" id="btnPanelAddHdr" type="button">Apply Rule</button>
+    </div>
+  </div>
+
+  <div class="card" style="flex:1;">
+    <div class="card-header">
+      <span class="card-title">Browser Network Requests (Current Tab)</span>
+      <input id="pFilter" type="text" class="mono" placeholder="Filter URL or method..." style="width:260px;" />
+    </div>
+    <div class="list" id="panelReqList">
+      <div class="empty">Interact with the inspected page to capture network calls here.</div>
+    </div>
+  </div>
+
+  <div class="toast" id="panelToast"></div>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

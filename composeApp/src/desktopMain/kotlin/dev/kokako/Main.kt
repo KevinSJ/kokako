@@ -17,6 +17,8 @@ import dev.kokako.engine.KokakoRuntime
 import dev.kokako.model.KokakoBuildInfo
 import dev.kokako.model.WorkMode
 import dev.kokako.platform.PlatformInfo
+import dev.kokako.rpc.NativeMessagingHost
+import dev.kokako.rpc.NativeMessagingInstaller
 import dev.kokako.ui.KokakoApp
 import dev.kokako.ui.state.NavSection
 import dev.kokako.ui.state.SettingsCategory
@@ -34,6 +36,8 @@ private data class CliOptions(
     val headless: Boolean = false,
     val verifyStartup: Boolean = false,
     val captureScreenshotsDir: Path? = null,
+    val nativeMessagingHost: Boolean = false,
+    val installNativeHostExtensionId: String? = null,
 )
 
 private fun parseArgs(args: Array<String>): CliOptions {
@@ -44,6 +48,8 @@ private fun parseArgs(args: Array<String>): CliOptions {
     var headless = false
     var verifyStartup = false
     var captureDir: Path? = null
+    var nativeMessagingHost = false
+    var installNativeHostExtensionId: String? = null
 
     var i = 0
     while (i < args.size) {
@@ -55,10 +61,22 @@ private fun parseArgs(args: Array<String>): CliOptions {
             "--headless" -> headless = true
             "--verify-startup" -> verifyStartup = true
             "--capture-screenshots" -> captureDir = args.getOrNull(++i)?.let { Paths.get(it) }
+            "--native-messaging-host" -> nativeMessagingHost = true
+            "--install-native-host" -> installNativeHostExtensionId = args.getOrNull(++i)
         }
         i++
     }
-    return CliOptions(proxyPort, mockPort, dataDir, configPath, headless, verifyStartup, captureDir)
+    return CliOptions(
+        proxyPort = proxyPort,
+        mockPort = mockPort,
+        dataDir = dataDir,
+        configPath = configPath,
+        headless = headless,
+        verifyStartup = verifyStartup,
+        captureScreenshotsDir = captureDir,
+        nativeMessagingHost = nativeMessagingHost,
+        installNativeHostExtensionId = installNativeHostExtensionId,
+    )
 }
 
 private fun loadAppIconBitmap(): ImageBitmap? =
@@ -71,7 +89,21 @@ private fun loadAppIconBitmap(): ImageBitmap? =
     }.getOrNull()
 
 fun main(args: Array<String>) {
+    // Handle Chrome Native Messaging FIRST before loading AWT/Skia so stdout stays strictly binary-clean.
+    if (args.contains("--native-messaging-host")) {
+        NativeMessagingHost.runStdio()
+        exitProcess(0)
+    }
+
     val opts = parseArgs(args)
+    if (opts.installNativeHostExtensionId != null) {
+        val res = NativeMessagingInstaller.install(opts.installNativeHostExtensionId)
+        println("Installed Kokako Chrome Native Messaging host '${res.hostName}' for extension ${res.extensionId}")
+        println("Launcher: ${res.launcherPath}")
+        res.manifestPaths.forEach { println("Manifest: $it") }
+        exitProcess(0)
+    }
+
     val appIcon = loadAppIconBitmap()
 
     if (opts.captureScreenshotsDir != null) {

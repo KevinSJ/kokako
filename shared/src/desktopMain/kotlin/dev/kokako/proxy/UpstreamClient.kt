@@ -39,12 +39,14 @@ class UpstreamClient {
     fun execute(
         request: FlowRequest,
         verifySsl: Boolean = false,
+        extraSkipHeaders: Set<String> = emptySet(),
     ): UpstreamResult {
         val client = if (verifySsl) strictClient else insecureClient
         val builder = Request.Builder().url(request.url)
 
         request.headers.forEach { (k, v) ->
-            if (k.lowercase() !in skipRequestHeaders) {
+            val lower = k.lowercase()
+            if (lower !in skipRequestHeaders && lower !in extraSkipHeaders) {
                 runCatching { builder.addHeader(k, v) }
             }
         }

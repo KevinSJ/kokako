@@ -7,13 +7,16 @@ import dev.kokako.har.HarExporter
 import dev.kokako.model.BandwidthPreset
 import dev.kokako.model.ExtensionCategory
 import dev.kokako.model.FlowRecord
+import dev.kokako.model.HeaderRule
 import dev.kokako.model.HostExclusionRule
 import dev.kokako.model.MockDataItem
 import dev.kokako.model.MockLabel
 import dev.kokako.model.MockNode
+import dev.kokako.model.ProxyHeaderMapping
 import dev.kokako.model.ThemeMode
 import dev.kokako.model.WorkMode
 import dev.kokako.platform.PlatformInfo
+import dev.kokako.rpc.NativeMessagingInstaller
 import dev.kokako.template.TemplateRenderer
 import dev.kokako.ui.state.DataDetailTab
 import dev.kokako.ui.state.InspectorDetailTab
@@ -727,9 +730,47 @@ class KokakoController(
         showToast("Added ${rules.size} preset exclusion rules")
     }
 
+    override fun upsertHeaderRule(rule: HeaderRule) {
+        runtime.configManager.upsertHeaderRule(rule)
+        showToast("Saved ${rule.target.name.lowercase()} header rule: ${rule.headerName}")
+    }
+
+    override fun toggleHeaderRule(id: String) {
+        runtime.configManager.toggleHeaderRule(id)
+    }
+
+    override fun deleteHeaderRule(id: String) {
+        runtime.configManager.removeHeaderRule(id)
+        showToast("Removed header rule")
+    }
+
+    override fun installNativeMessagingHost(extensionId: String) {
+        runCatching {
+            val res = NativeMessagingInstaller.install(extensionId, homeDir = runtime.configManager.homeDir)
+            showToast("Installed ${res.hostName} for ${res.manifestPaths.size} browser(s)")
+        }.onFailure { err ->
+            showToast(err.message ?: "Failed to install Native Messaging host")
+        }
+    }
+
     override fun updateProxyWhitelist(filters: List<String>) {
         runtime.configManager.update { it.copy(proxyFilters = filters) }
         showToast("Updated proxy whitelist (${filters.size} filters)")
+    }
+
+    override fun updateProxyHeaders(
+        schemeHeader: String,
+        hostHeader: String,
+        portHeader: String,
+    ) {
+        val next =
+            ProxyHeaderMapping(
+                scheme = schemeHeader.trim().ifEmpty { "MKScheme" },
+                host = hostHeader.trim().ifEmpty { "MKOriginHost" },
+                port = portHeader.trim().ifEmpty { "MKOriginPort" },
+            )
+        runtime.configManager.update { it.copy(proxyHeaders = next) }
+        showToast("Saved direct-connect routing headers (${next.host})")
     }
 
     override fun updateMockBehavior(

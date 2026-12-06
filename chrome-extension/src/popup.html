@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kokako Companion</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body class="popup-body">
+  <header class="topbar">
+    <div class="brand">
+      <img src="../icons/icon32.png" alt="Kokako" />
+      <div>
+        <div class="brand-title">Kokako Companion</div>
+        <div class="brand-sub" id="tabHostHint">Ready</div>
+      </div>
+    </div>
+    <span class="pill err" id="connPill"><span class="dot"></span><span id="connLabel">Connecting...</span></span>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="mocks">Mocks</button>
+    <button class="tab-btn" data-tab="headers">Headers</button>
+    <button class="tab-btn" data-tab="flows">Flows</button>
+    <button class="tab-btn" data-tab="connect">Connect</button>
+  </nav>
+
+  <main class="content">
+    <!-- MOCKS TAB -->
+    <section class="tab-panel active" id="tab-mocks">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Create Mock Rule</span>
+          <button class="btn btn-sm" id="btnUseCurrentUrl" type="button">Use Active Tab</button>
+        </div>
+        <div class="field-row">
+          <div class="field" style="flex: 0 0 92px;">
+            <label for="mockMethod">Method</label>
+            <select id="mockMethod">
+              <option value="GET">GET</option>
+              <option value="POST">POST</option>
+              <option value="PUT">PUT</option>
+              <option value="DELETE">DELETE</option>
+              <option value="PATCH">PATCH</option>
+              <option value="ANY">ANY</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mockUrl">URL Pattern / Regex</label>
+            <input id="mockUrl" type="text" class="mono" placeholder="/api/v1/profile" />
+          </div>
+          <div class="field" style="flex: 0 0 74px;">
+            <label for="mockStatus">Status</label>
+            <input id="mockStatus" type="number" value="200" min="100" max="599" />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="mockTarget">Save Target</label>
+            <select id="mockTarget">
+              <option value="temp">Temp Mock (Immediate)</option>
+              <option value="group">Active / Browser Group</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mockRespHeaders">Response Headers (JSON)</label>
+            <input id="mockRespHeaders" type="text" class="mono" value='{"Content-Type":"application/json"}' />
+          </div>
+        </div>
+        <div class="field">
+          <div class="card-header">
+            <label for="mockBody" style="font-size:10.5px;color:var(--text-muted);font-weight:600;">Response Body</label>
+            <button class="btn btn-sm" id="btnFormatBody" type="button">Format JSON</button>
+          </div>
+          <textarea id="mockBody">{"mocked": true, "source": "kokako-chrome"}</textarea>
+        </div>
+        <button class="btn btn-primary" id="btnCreateMock" type="button">Create Mock in Kokako</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Active Group &amp; Temp Mocks</span>
+          <select id="activeGroupSelect" style="width: 170px;"></select>
+        </div>
+        <div class="list" id="tempMockList">
+          <div class="empty">No temporary mocks configured.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HEADERS TAB -->
+    <section class="tab-panel" id="tab-headers">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Add Header Modification Rule</span>
+          <button class="btn btn-sm" id="btnHeaderHostWildcard" type="button">This Site *</button>
+        </div>
+        <div class="chips">
+          <button class="chip" data-hname="Authorization" data-hval="Bearer " data-target="REQUEST" type="button">+ Authorization</button>
+          <button class="chip" data-hname="X-Debug-User" data-hval="qa-browser" data-target="REQUEST" type="button">+ X-Debug-User</button>
+          <button class="chip" data-hname="Access-Control-Allow-Origin" data-hval="*" data-target="RESPONSE" type="button">+ CORS *</button>
+          <button class="chip" data-hname="Cache-Control" data-hval="no-store" data-target="RESPONSE" type="button">+ No-Cache</button>
+        </div>
+        <div class="field-row">
+          <div class="field" style="flex: 0 0 105px;">
+            <label for="hdrTarget">Target</label>
+            <select id="hdrTarget">
+              <option value="REQUEST">Request</option>
+              <option value="RESPONSE">Response</option>
+            </select>
+          </div>
+          <div class="field" style="flex: 0 0 98px;">
+            <label for="hdrOp">Operation</label>
+            <select id="hdrOp">
+              <option value="SET">Set</option>
+              <option value="APPEND">Append</option>
+              <option value="REMOVE">Remove</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="hdrUrl">URL Filter (* = all)</label>
+            <input id="hdrUrl" type="text" class="mono" value="*" />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="hdrName">Header Name</label>
+            <input id="hdrName" type="text" class="mono" placeholder="X-Custom-Header" />
+          </div>
+          <div class="field">
+            <label for="hdrValue">Header Value</label>
+            <input id="hdrValue" type="text" class="mono" placeholder="value" />
+          </div>
+        </div>
+        <button class="btn btn-primary" id="btnAddHeader" type="button">Add Header Rule</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Synced Header Rules</span>
+          <span class="pill info" id="hdrCountPill">0 rules</span>
+        </div>
+        <div class="list" id="headerRuleList">
+          <div class="empty">No header modification rules configured.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FLOWS TAB -->
+    <section class="tab-panel" id="tab-flows">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Recent Captured Flows</span>
+          <div class="field-row">
+            <label style="font-size:11px;color:var(--text-secondary);display:flex;align-items:center;gap:4px;">
+              <input id="chkHostOnly" type="checkbox" /> This host
+            </label>
+            <button class="btn btn-sm" id="btnRefreshFlows" type="button">Refresh</button>
+            <button class="btn btn-sm btn-danger" id="btnClearFlows" type="button">Clear</button>
+          </div>
+        </div>
+        <div class="list" id="flowList">
+          <div class="empty">No flows captured yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONNECT TAB -->
+    <section class="tab-panel" id="tab-connect">
+      <div class="card">
+        <div class="card-title">RPC &amp; Native Messaging Connection</div>
+        <div class="field-row">
+          <div class="field" style="flex: 0 0 155px;">
+            <label for="cfgTransport">Transport</label>
+            <select id="cfgTransport">
+              <option value="auto">Auto (Native → HTTP)</option>
+              <option value="native">Native Messaging Only</option>
+              <option value="http">HTTP JSON-RPC Only</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfgRpcUrl">HTTP JSON-RPC Endpoint</label>
+            <input id="cfgRpcUrl" type="text" class="mono" value="http://127.0.0.1:9090/api/rpc" />
+          </div>
+        </div>
+        <button class="btn btn-primary" id="btnSaveConn" type="button">Save &amp; Test Connection</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Browser Integration</div>
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:600;font-size:12px;">Route Chrome Through Kokako Proxy</div>
+            <div class="switch-desc">Points Chrome HTTP/HTTPS traffic to 127.0.0.1:<span id="proxyPortLabel">4272</span></div>
+          </div>
+          <input id="chkChromeProxy" type="checkbox" />
+        </div>
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:600;font-size:12px;">Mirror Header Rules via Chrome DNR</div>
+            <div class="switch-desc">Applies request/response header rules in-browser even for non-proxied hosts</div>
+          </div>
+          <input id="chkSyncDnr" type="checkbox" checked />
+        </div>
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:600;font-size:12px;">Work &amp; Diff Mode</div>
+            <div class="switch-desc">Control Kokako capture/replay behavior directly</div>
+          </div>
+          <div class="field-row">
+            <select id="selWorkMode" style="width:92px;">
+              <option value="normal">Normal</option>
+              <option value="record">Record</option>
+            </select>
+            <button class="btn btn-sm" id="btnToggleDiff" type="button">Diff: Off</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Native Messaging Setup</span>
+          <span class="badge badge-req">dev.kokako.native_host</span>
+        </div>
+        <div class="switch-desc">
+          Extension ID: <span class="mono" id="extIdText"></span>
+        </div>
+        <div class="switch-desc">
+          Paste this ID in Kokako Desktop → <b>Settings → Browser &amp; Headers → Install Native Host</b>, or run:
+        </div>
+        <input id="installCmdInput" type="text" class="mono" readonly />
+        <button class="btn" id="btnCopyInstallCmd" type="button">Copy Install Command</button>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

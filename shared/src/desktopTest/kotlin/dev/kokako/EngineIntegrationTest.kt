@@ -6,6 +6,7 @@ import dev.kokako.model.MockDataItem
 import dev.kokako.model.MockRequestSpec
 import dev.kokako.model.MockResponseSpec
 import dev.kokako.model.WorkMode
+import dev.kokako.rpc.NativeMessagingHost
 import io.ktor.server.application.call
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
@@ -14,12 +15,16 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.BasicConstraints
 import org.bouncycastle.asn1.x509.Extension
@@ -29,6 +34,8 @@ import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -237,6 +244,276 @@ class EngineIntegrationTest {
         } finally {
             runCatching { tlsServerSocket.close() }
             runCatching { httpUpstream.stop(100, 500) }
+            runtime.shutdown()
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rpcAndHeaderRulesWorkEndToEnd() {
+        val tmp = Files.createTempDirectory("kokako-rpc-test-")
+        val runtime = KokakoRuntime(homeDir = tmp, seedSampleMockData = false)
+        val httpUpstream =
+            embeddedServer(Netty, host = "127.0.0.1", port = 0) {
+                routing {
+                    get("/echo") {
+                        val headerVal = call.request.headers["X-Browser-Req"].orEmpty()
+                        call.respondText("""{"receivedReqHeader":"$headerVal"}""")
+                    }
+                }
+            }
+        httpUpstream.start(wait = false)
+        val upstreamPort =
+            kotlinx.coroutines.runBlocking {
+                httpUpstream.engine
+                    .resolvedConnectors()
+                    .first()
+                    .port
+            }
+
+        try {
+            val (proxyPort, apiPort) = runtime.start(proxyPortOverride = 0, mockPortOverride = 0)
+            val directClient = OkHttpClient()
+            val proxyClient =
+                OkHttpClient
+                    .Builder()
+                    .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort)))
+                    .build()
+
+            fun rpcCall(
+                method: String,
+                paramsJson: String = "{}",
+            ): kotlinx.serialization.json.JsonObject {
+                val payload = """{"jsonrpc":"2.0","id":1,"method":"$method","params":$paramsJson}"""
+                val req =
+                    Request
+                        .Builder()
+                        .url("http://127.0.0.1:$apiPort/api/rpc")
+                        .post(payload.toRequestBody("application/json".toMediaType()))
+                        .build()
+                directClient.newCall(req).execute().use { resp ->
+                    assertEquals(200, resp.code)
+                    return json.parseToJsonElement(resp.body.string()).jsonObject
+                }
+            }
+
+            // 1. Ping & Status via JSON-RPC
+            val pingResp = rpcCall("system.ping")
+            assertEquals(true, pingResp["result"]!!.jsonObject["pong"]!!.jsonPrimitive.booleanOrNull)
+
+            // 2. Create REQUEST and RESPONSE header rules via JSON-RPC
+            val reqHdrResp =
+                rpcCall(
+                    "headers.upsert",
+                    """{"target":"REQUEST","operation":"SET","urlPattern":"*127.0.0.1:$upstreamPort/echo*","headerName":"X-Browser-Req","headerValue":"kokako-chrome"}""",
+                )
+            val reqRuleId =
+                reqHdrResp["result"]!!
+                    .jsonObject["rule"]!!
+                    .jsonObject["id"]!!
+                    .jsonPrimitive.content
+
+            rpcCall(
+                "headers.upsert",
+                """{"target":"RESPONSE","operation":"SET","urlPattern":"*echo*","headerName":"X-Browser-Resp","headerValue":"injected"}""",
+            )
+
+            // 3. Proxy traffic sees both request and response header edits
+            proxyClient.newCall(Request.Builder().url("http://127.0.0.1:$upstreamPort/echo").build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("injected", resp.header("X-Browser-Resp"))
+                assertTrue(resp.body.string().contains("\"receivedReqHeader\":\"kokako-chrome\""))
+            }
+
+            val flowsResp = rpcCall("flows.list", """{"limit":10}""")
+            val latestFlow =
+                flowsResp["result"]!!
+                    .jsonObject["flows"]!!
+                    .jsonArray
+                    .first()
+                    .jsonObject
+            assertEquals(true, latestFlow["isModified"]!!.jsonPrimitive.booleanOrNull)
+
+            // 4. Create Temp Mock via JSON-RPC and verify immediate proxy interception
+            val mockResp =
+                rpcCall(
+                    "mocks.create",
+                    """{"mode":"temp","method":"GET","urlPattern":"127.0.0.1:$upstreamPort/echo","statusCode":201,"responseHeaders":{"X-Mock-Source":"chrome","Content-Type":"application/json"},"responseBody":"{\"fromChromeMock\":true}"}""",
+                )
+            val tempMockId =
+                mockResp["result"]!!
+                    .jsonObject["item"]!!
+                    .jsonObject["id"]!!
+                    .jsonPrimitive.content
+
+            proxyClient.newCall(Request.Builder().url("http://127.0.0.1:$upstreamPort/echo").build()).execute().use { resp ->
+                assertEquals(201, resp.code)
+                assertEquals("chrome", resp.header("X-Mock-Source"))
+                assertEquals("injected", resp.header("X-Browser-Resp"))
+                assertTrue(resp.body.string().contains("\"fromChromeMock\":true"))
+            }
+
+            // 5. Toggle/Delete mock & header rules + JSON-RPC error code
+            rpcCall("mocks.toggleTemp", """{"id":"$tempMockId"}""")
+            rpcCall("mocks.deleteTemp", """{"id":"$tempMockId"}""")
+            rpcCall("headers.delete", """{"id":"$reqRuleId"}""")
+
+            val unknownMethod = rpcCall("unknown.method")
+            assertEquals(-32601, unknownMethod["error"]!!.jsonObject["code"]!!.jsonPrimitive.int)
+
+            // 6. Chrome Native Messaging stdio binary framing bridge test
+            val inBytes = ByteArrayOutputStream()
+            NativeMessagingHost.writeFrame(inBytes, """{"jsonrpc":"2.0","id":77,"method":"system.ping","params":{}}""")
+            NativeMessagingHost.writeFrame(inBytes, """{"jsonrpc":"2.0","id":78,"method":"headers.list","params":{}}""")
+
+            val outBytes = ByteArrayOutputStream()
+            NativeMessagingHost.runLoop(
+                input = ByteArrayInputStream(inBytes.toByteArray()),
+                output = outBytes,
+                rpcEndpointUrl = "http://127.0.0.1:$apiPort/api/rpc",
+            )
+
+            val reader = ByteArrayInputStream(outBytes.toByteArray())
+            val frame1 = NativeMessagingHost.readFrame(reader)
+            val frame2 = NativeMessagingHost.readFrame(reader)
+            assertNotNull(frame1)
+            assertNotNull(frame2)
+            assertEquals(
+                77,
+                json
+                    .parseToJsonElement(frame1)
+                    .jsonObject["id"]!!
+                    .jsonPrimitive.int,
+            )
+            assertEquals(
+                true,
+                json
+                    .parseToJsonElement(frame1)
+                    .jsonObject["result"]!!
+                    .jsonObject["pong"]!!
+                    .jsonPrimitive.booleanOrNull,
+            )
+            assertEquals(
+                78,
+                json
+                    .parseToJsonElement(frame2)
+                    .jsonObject["id"]!!
+                    .jsonPrimitive.int,
+            )
+            assertEquals(
+                1,
+                json
+                    .parseToJsonElement(frame2)
+                    .jsonObject["result"]!!
+                    .jsonObject["rules"]!!
+                    .jsonArray.size,
+            )
+        } finally {
+            runCatching { httpUpstream.stop(100, 500) }
+            runtime.shutdown()
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun directConnectUrlPathAndHeaderRoutingWorkWithoutProxy() {
+        val tmp = Files.createTempDirectory("kokako-direct-test-")
+        val runtime = KokakoRuntime(homeDir = tmp, seedSampleMockData = false)
+        val upstream =
+            embeddedServer(Netty, host = "127.0.0.1", port = 0) {
+                routing {
+                    get("/items") {
+                        val env = call.request.queryParameters["env"].orEmpty()
+                        val leakedHostHdr = call.request.headers["MKOriginHost"] != null
+                        val leakedSchemeHdr = call.request.headers["MKScheme"] != null
+                        val customHdr = call.request.headers["X-Client"].orEmpty()
+                        call.respondText(
+                            """{"upstream":true,"env":"$env","client":"$customHdr","leakedHost":$leakedHostHdr,"leakedScheme":$leakedSchemeHdr}""",
+                        )
+                    }
+                }
+            }
+        upstream.start(wait = false)
+        val upstreamPort =
+            kotlinx.coroutines.runBlocking {
+                upstream.engine
+                    .resolvedConnectors()
+                    .first()
+                    .port
+            }
+
+        try {
+            val (_, apiPort) = runtime.start(proxyPortOverride = 0, mockPortOverride = 0)
+            // Plain client with NO proxy configured (pure Direct-Connect)
+            val directClient = OkHttpClient()
+
+            // 1. URL-path Direct-Connect routing to real upstream
+            val urlModeReq =
+                Request
+                    .Builder()
+                    .url("http://127.0.0.1:$apiPort/mock/http://127.0.0.1:$upstreamPort/items?env=urlmode")
+                    .header("X-Client", "ios-app")
+                    .build()
+            directClient.newCall(urlModeReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+                val body = resp.body.string()
+                assertTrue(body.contains("\"upstream\":true"))
+                assertTrue(body.contains("\"env\":\"urlmode\""))
+                assertTrue(body.contains("\"client\":\"ios-app\""))
+            }
+
+            // 2. Header-based Direct-Connect routing (MKScheme / MKOriginHost / MKOriginPort) without leaking MK* headers upstream
+            val headerModeReq =
+                Request
+                    .Builder()
+                    .url("http://127.0.0.1:$apiPort/mock/items?env=hdrmode")
+                    .header("MKScheme", "http")
+                    .header("MKOriginHost", "127.0.0.1")
+                    .header("MKOriginPort", upstreamPort.toString())
+                    .header("X-Client", "android-app")
+                    .build()
+            directClient.newCall(headerModeReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+                val body = resp.body.string()
+                assertTrue(body.contains("\"upstream\":true"))
+                assertTrue(body.contains("\"env\":\"hdrmode\""))
+                assertTrue(body.contains("\"client\":\"android-app\""))
+                assertTrue(body.contains("\"leakedHost\":false"))
+                assertTrue(body.contains("\"leakedScheme\":false"))
+            }
+
+            // 3. Unmatched path-only request with NO upstream target returns 404 cleanly without self-looping
+            directClient.newCall(Request.Builder().url("http://127.0.0.1:$apiPort/mock/unmatched/only").build()).execute().use { resp ->
+                assertEquals(404, resp.code)
+            }
+
+            // 4. Activate mock rule: both URL-path mode and header mode hit the mock instead of upstream
+            val rootId = runtime.dataManager.rootNode.value.id
+            val grp = runtime.dataManager.addGroup(parentId = rootId, name = "DirectGroup")
+            runtime.dataManager.addData(
+                grp.id,
+                MockDataItem(
+                    id = "direct-mock-1",
+                    name = "Mocked Items",
+                    rule = buildJsonObject { put("request.url", JsonPrimitive("127\\.0\\.0\\.1.*/items")) },
+                    request = MockRequestSpec(url = "/items", method = "GET"),
+                    response = MockResponseSpec(code = 200, data = """{"mockedDirect":true}"""),
+                ),
+            )
+            runtime.dataManager.activate(grp.id)
+
+            directClient.newCall(urlModeReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("True", resp.header("isMocked"))
+                assertTrue(resp.body.string().contains("\"mockedDirect\":true"))
+            }
+            directClient.newCall(headerModeReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("True", resp.header("isMocked"))
+                assertTrue(resp.body.string().contains("\"mockedDirect\":true"))
+            }
+        } finally {
+            runCatching { upstream.stop(100, 500) }
             runtime.shutdown()
             tmp.toFile().deleteRecursively()
         }

@@ -56,6 +56,7 @@ enum class SettingsCategory(
 ) {
     PROXY("Proxy & Network", "Ports, IP interface, and whitelist filters"),
     EXCLUSIONS("Host Exclusion", "Bypass MITM for pinned or system domains"),
+    BROWSER_EXTENSION("Browser & Headers", "Chrome companion, RPC & header rules"),
     CERTIFICATES("HTTPS & Root CA", "Trust setup, fingerprints, and downloads"),
     MOCK("Mock & Storage", "Mock directory, matching logic, and templates"),
     APPEARANCE("Appearance & Platform", "Theme mode, navigation rail, and desktop shortcuts"),
@@ -323,7 +324,21 @@ interface KokakoActions {
 
     fun addExcludePresets(rules: List<dev.kokako.model.HostExclusionRule>)
 
+    fun upsertHeaderRule(rule: dev.kokako.model.HeaderRule)
+
+    fun toggleHeaderRule(id: String)
+
+    fun deleteHeaderRule(id: String)
+
+    fun installNativeMessagingHost(extensionId: String)
+
     fun updateProxyWhitelist(filters: List<String>)
+
+    fun updateProxyHeaders(
+        schemeHeader: String,
+        hostHeader: String,
+        portHeader: String,
+    )
 
     fun updateMockBehavior(
         strictAnd: Boolean,
