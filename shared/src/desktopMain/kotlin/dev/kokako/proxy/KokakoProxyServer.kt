@@ -121,7 +121,7 @@ class KokakoProxyServer(
 
             val hostHeader = msg.headers().get(HttpHeaderNames.HOST).orEmpty()
             val fullUrl = resolveHttpUrl(msg.uri(), "http", hostHeader)
-            if (isPortalRequest(hostHeader, msg.uri())) {
+            if (isPortalRequest(hostHeader, msg.uri(), allowPathFallback = true)) {
                 serveCertPortal(ctx, msg.uri())
                 return
             }
@@ -259,7 +259,7 @@ class KokakoProxyServer(
                 msg.headers().get(HttpHeaderNames.HOST).orEmpty().ifBlank {
                     if (targetPort == 443) targetHost else "$targetHost:$targetPort"
                 }
-            if (isPortalRequest(hostHeader, msg.uri())) {
+            if (isPortalRequest(hostHeader, msg.uri(), allowPathFallback = false)) {
                 serveCertPortal(ctx, msg.uri())
                 return
             }
@@ -331,17 +331,32 @@ class KokakoProxyServer(
         }
     }
 
-    private fun isPortalRequest(
-        hostHeader: String,
-        uri: String,
-    ): Boolean {
-        val cleanHost = hostHeader.substringBefore(':').lowercase()
-        if (cleanHost == "mitm.it" || cleanHost == "kokako.ca") return true
-        if (!uri.startsWith("http://", ignoreCase = true) && !uri.startsWith("https://", ignoreCase = true)) {
-            val path = uri.substringBefore('?')
-            return path == "/" || path == "/ca.crt" || path == "/ca.der" || path == "/cert/pem" || path == "/cert/der"
+    companion object {
+        private val PORTAL_HOSTS = setOf("mitm.it", "kokako.ca")
+        private val PORTAL_PATHS = setOf("/", "/ca.crt", "/ca.der", "/cert/pem", "/cert/der")
+
+        /**
+         * Decides whether a request should be answered by the built-in CA portal.
+         *
+         * Requests whose Host is a portal host (`mitm.it`, `kokako.ca`) always match.
+         *
+         * The path-only fallback (`/`, `/ca.crt`, ...) is meant for clients that hit the proxy port
+         * directly (e.g. `http://<proxy-ip>:4272/`). It must only be enabled for plain-HTTP requests
+         * received on the proxy frontend: inside a MITM'd HTTPS tunnel every request is sent in
+         * origin-form (`GET / HTTP/1.1`), so enabling it there would hijack the root page (and any
+         * `/ca.crt`-like path) of every intercepted HTTPS site.
+         */
+        internal fun isPortalRequest(
+            hostHeader: String,
+            uri: String,
+            allowPathFallback: Boolean,
+        ): Boolean {
+            val cleanHost = hostHeader.substringBefore(':').lowercase()
+            if (cleanHost in PORTAL_HOSTS) return true
+            if (!allowPathFallback) return false
+            if (uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true)) return false
+            return uri.substringBefore('?') in PORTAL_PATHS
         }
-        return false
     }
 
     private fun serveCertPortal(
