@@ -212,6 +212,9 @@ fun main(args: Array<String>) {
                     }
                 }
                 Menu("View") {
+                    Item("Welcome / Introduction", shortcut = shortcut(Key.Zero)) {
+                        controller.selectSection(NavSection.WELCOME)
+                    }
                     Item("Inspector", shortcut = shortcut(Key.One)) { controller.selectSection(NavSection.INSPECTOR) }
                     Item("Data Manager", shortcut = shortcut(Key.Two)) { controller.selectSection(NavSection.DATA_MANAGER) }
                     Item("Extensions", shortcut = shortcut(Key.Three)) { controller.selectSection(NavSection.EXTENSIONS) }
@@ -233,6 +236,9 @@ fun main(args: Array<String>) {
                     }
                 }
                 Menu("Help") {
+                    Item("Introduction & Quick Start") {
+                        controller.selectSection(NavSection.WELCOME)
+                    }
                     Item("Mobile Connect & CA QR Code") {
                         controller.setShowQrModal(true)
                     }

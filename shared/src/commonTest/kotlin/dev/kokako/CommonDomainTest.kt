@@ -276,15 +276,19 @@ class CommonDomainTest {
     fun configSerializationSupportsCompactNavigationRail() {
         val defaultCfg = KokakoConfig()
         assertFalse(defaultCfg.compactNavigationRail)
+        assertTrue(defaultCfg.showWelcomeOnStartup)
 
-        val compactCfg = KokakoConfig(compactNavigationRail = true)
+        val compactCfg = KokakoConfig(compactNavigationRail = true, showWelcomeOnStartup = false)
         val encoded = json.encodeToString(compactCfg)
         assertTrue(encoded.contains("\"compactNavigationRail\":true"))
+        assertTrue(encoded.contains("\"showWelcomeOnStartup\":false"))
         val decoded = json.decodeFromString<KokakoConfig>(encoded)
         assertTrue(decoded.compactNavigationRail)
+        assertFalse(decoded.showWelcomeOnStartup)
 
         val legacyDecoded = json.decodeFromString<KokakoConfig>("""{"proxyPort":4272,"mockPort":9090}""")
         assertFalse(legacyDecoded.compactNavigationRail)
+        assertTrue(legacyDecoded.showWelcomeOnStartup)
     }
 
     @Test

@@ -82,6 +82,7 @@ class KokakoController(
                 ?: runtime.dataManager.rootNode.value.id
 
         return KokakoUiState(
+            activeSection = if (cfg.showWelcomeOnStartup) NavSection.WELCOME else NavSection.INSPECTOR,
             config = cfg,
             status = status,
             platformLabel = PlatformInfo.displayOs,
@@ -231,6 +232,10 @@ class KokakoController(
     override fun toggleNavigationRailMode() {
         val next = !runtime.configManager.config.value.compactNavigationRail
         setCompactNavigationRail(next)
+    }
+
+    override fun setShowWelcomeOnStartup(show: Boolean) {
+        runtime.configManager.update { it.copy(showWelcomeOnStartup = show) }
     }
 
     override fun selectIp(ip: String) {

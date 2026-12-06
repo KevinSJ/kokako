@@ -100,6 +100,13 @@ object ScreenshotCapture {
             Thread.sleep(150)
             controller.dismissToast()
             renderScene(controller, appIcon, outputDir.resolve("screenshot-light.png"))
+
+            // 6. Welcome / Introduction Screen (Dark)
+            runtime.configManager.update { it.copy(themeMode = ThemeMode.DARK) }
+            controller.selectSection(NavSection.WELCOME)
+            Thread.sleep(150)
+            controller.dismissToast()
+            renderScene(controller, appIcon, outputDir.resolve("screenshot-welcome.png"))
         } finally {
             controller.shutdown()
             runtime.shutdown()

@@ -21,6 +21,7 @@ import dev.kokako.model.WorkMode
 enum class NavSection(
     val title: String,
 ) {
+    WELCOME("Welcome"),
     INSPECTOR("Inspector"),
     DATA_MANAGER("Data Manager"),
     EXTENSIONS("Extensions"),
@@ -158,6 +159,8 @@ interface KokakoActions {
     fun setCompactNavigationRail(compact: Boolean)
 
     fun toggleNavigationRailMode()
+
+    fun setShowWelcomeOnStartup(show: Boolean)
 
     fun selectIp(ip: String)
 

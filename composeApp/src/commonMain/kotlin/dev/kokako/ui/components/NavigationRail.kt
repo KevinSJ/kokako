@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -177,6 +178,7 @@ fun KokakoNavigationRail(
 
 private fun iconForSection(section: NavSection): ImageVector =
     when (section) {
+        NavSection.WELCOME -> Icons.Rounded.RocketLaunch
         NavSection.INSPECTOR -> Icons.Rounded.Radar
         NavSection.DATA_MANAGER -> Icons.Rounded.AccountTree
         NavSection.EXTENSIONS -> Icons.Rounded.Code

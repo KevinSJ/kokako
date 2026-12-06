@@ -731,6 +731,13 @@ private fun AppearanceSettingsPane(
         ) { compact ->
             actions.setCompactNavigationRail(compact)
         }
+        SettingToggleRow(
+            title = "Show Introduction Screen on Startup",
+            subtitle = "Open the Welcome & Quick Start overview whenever Kokako launches.",
+            checked = state.config.showWelcomeOnStartup,
+        ) { show ->
+            actions.setShowWelcomeOnStartup(show)
+        }
         Text(
             "Detected Platform: ${state.platformLabel}  •  Primary Shortcut Modifier: ${state.shortcutModifier} " +
                 "(K = Clear Flows, F = Search, E = Export HAR, D = Diff, B = Toggle Sidebar)",

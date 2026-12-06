@@ -37,6 +37,7 @@ import dev.kokako.ui.screens.ExtensionsScreen
 import dev.kokako.ui.screens.InspectorScreen
 import dev.kokako.ui.screens.PluginsScreen
 import dev.kokako.ui.screens.SettingsScreen
+import dev.kokako.ui.screens.WelcomeScreen
 import dev.kokako.ui.state.KokakoActions
 import dev.kokako.ui.state.KokakoUiState
 import dev.kokako.ui.state.NavSection
@@ -83,6 +84,7 @@ fun KokakoApp(
 
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             when (state.activeSection) {
+                                NavSection.WELCOME -> WelcomeScreen(state, actions, appIcon)
                                 NavSection.INSPECTOR -> InspectorScreen(state, actions)
                                 NavSection.DATA_MANAGER -> DataManagerScreen(state, actions)
                                 NavSection.EXTENSIONS -> ExtensionsScreen(state, actions)
