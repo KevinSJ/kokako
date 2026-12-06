@@ -347,7 +347,9 @@ private fun highlightJson(
                     i = j
                 }
 
-                else -> i++
+                else -> {
+                    i++
+                }
             }
         }
     }
@@ -398,7 +400,9 @@ private fun highlightJs(
                     i = j
                 }
 
-                else -> i++
+                else -> {
+                    i++
+                }
             }
         }
     }
