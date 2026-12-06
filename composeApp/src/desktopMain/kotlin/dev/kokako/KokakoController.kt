@@ -91,6 +91,7 @@ class KokakoController(
             status = status,
             platformLabel = PlatformInfo.displayOs,
             isMacOs = PlatformInfo.isMacOs,
+            traySupported = isSystemTrayAvailable(),
             shortcutModifier = PlatformInfo.shortcutModifierLabel,
             caFingerprint = runtime.ca.sha256Fingerprint(),
             caPemPath = pemPath,
@@ -279,6 +280,30 @@ class KokakoController(
         _uiState.update { it.copy(config = updatedCfg) }
     }
 
+    override fun setShowSystemTray(show: Boolean) {
+        val updatedCfg =
+            runtime.configManager.update {
+                it.copy(
+                    showSystemTray = show,
+                    closeToTray = if (show) it.closeToTray else false,
+                )
+            }
+        _uiState.update { it.copy(config = updatedCfg) }
+        showToast(if (show) "System tray icon enabled" else "System tray icon hidden")
+    }
+
+    override fun setCloseToTray(closeToTray: Boolean) {
+        val updatedCfg =
+            runtime.configManager.update {
+                it.copy(
+                    showSystemTray = if (closeToTray) true else it.showSystemTray,
+                    closeToTray = closeToTray,
+                )
+            }
+        _uiState.update { it.copy(config = updatedCfg) }
+        showToast(if (closeToTray) "Closing window will keep Kokako in tray" else "Closing window will quit Kokako")
+    }
+
     override fun selectIp(ip: String) {
         runtime.configManager.update { it.copy(selectedIp = ip) }
         showToast("Selected LAN IP: $ip")
@@ -299,13 +324,31 @@ class KokakoController(
     }
 
     override fun toggleProxyServer() {
+        setProxyServerRunning(!runtime.proxyServer.isRunning.value)
+    }
+
+    override fun setProxyServerRunning(running: Boolean) {
         scope.launch(Dispatchers.IO) {
-            if (runtime.proxyServer.isRunning.value) {
-                runtime.proxyServer.stop()
-                showToast("Proxy paused")
-            } else {
-                val p = runtime.proxyServer.start()
-                showToast("Proxy listening on :$p")
+            runCatching {
+                if (running) {
+                    if (!runtime.proxyServer.isRunning.value) {
+                        val port = runtime.proxyServer.start()
+                        _uiState.update {
+                            it.copy(status = it.status.copy(proxyRunning = true, proxyPort = port))
+                        }
+                        showToast("Proxy listening on :$port")
+                    }
+                } else {
+                    if (runtime.proxyServer.isRunning.value) {
+                        runtime.proxyServer.stop()
+                        _uiState.update {
+                            it.copy(status = it.status.copy(proxyRunning = false))
+                        }
+                        showToast("Proxy paused")
+                    }
+                }
+            }.onFailure { err ->
+                showToast("Proxy toggle failed: ${err.message}")
             }
         }
     }

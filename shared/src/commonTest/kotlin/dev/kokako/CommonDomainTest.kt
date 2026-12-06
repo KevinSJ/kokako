@@ -280,18 +280,32 @@ class CommonDomainTest {
         val defaultCfg = KokakoConfig()
         assertFalse(defaultCfg.compactNavigationRail)
         assertTrue(defaultCfg.showWelcomeOnStartup)
+        assertTrue(defaultCfg.showSystemTray)
+        assertFalse(defaultCfg.closeToTray)
 
-        val compactCfg = KokakoConfig(compactNavigationRail = true, showWelcomeOnStartup = false)
+        val compactCfg =
+            KokakoConfig(
+                compactNavigationRail = true,
+                showWelcomeOnStartup = false,
+                showSystemTray = false,
+                closeToTray = true,
+            )
         val encoded = json.encodeToString(compactCfg)
         assertTrue(encoded.contains("\"compactNavigationRail\":true"))
         assertTrue(encoded.contains("\"showWelcomeOnStartup\":false"))
+        assertTrue(encoded.contains("\"showSystemTray\":false"))
+        assertTrue(encoded.contains("\"closeToTray\":true"))
         val decoded = json.decodeFromString<KokakoConfig>(encoded)
         assertTrue(decoded.compactNavigationRail)
         assertFalse(decoded.showWelcomeOnStartup)
+        assertFalse(decoded.showSystemTray)
+        assertTrue(decoded.closeToTray)
 
         val legacyDecoded = json.decodeFromString<KokakoConfig>("""{"proxyPort":4272,"mockPort":9090}""")
         assertFalse(legacyDecoded.compactNavigationRail)
         assertTrue(legacyDecoded.showWelcomeOnStartup)
+        assertTrue(legacyDecoded.showSystemTray)
+        assertFalse(legacyDecoded.closeToTray)
     }
 
     @Test

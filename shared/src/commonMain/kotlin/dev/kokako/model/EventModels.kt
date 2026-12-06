@@ -129,6 +129,8 @@ data class KokakoConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val compactNavigationRail: Boolean = false,
     val showWelcomeOnStartup: Boolean = true,
+    val showSystemTray: Boolean = true,
+    val closeToTray: Boolean = false,
     val keyboardShortcutsEnabled: Boolean = true,
     val keyboardShortcuts: Map<String, ShortcutBinding> = emptyMap(),
     val selectedIp: String = "",

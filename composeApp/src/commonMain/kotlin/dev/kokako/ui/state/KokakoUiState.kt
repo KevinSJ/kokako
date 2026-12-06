@@ -88,6 +88,7 @@ data class KokakoUiState(
     val status: StatusSnapshot = StatusSnapshot(),
     val platformLabel: String = "Desktop",
     val isMacOs: Boolean = false,
+    val traySupported: Boolean = false,
     val shortcutModifier: String = "Ctrl+",
     val caFingerprint: String = "",
     val caPemPath: String = "",
@@ -178,6 +179,10 @@ interface KokakoActions {
 
     fun setShowWelcomeOnStartup(show: Boolean)
 
+    fun setShowSystemTray(show: Boolean)
+
+    fun setCloseToTray(closeToTray: Boolean)
+
     fun selectIp(ip: String)
 
     fun restartServers(
@@ -186,6 +191,8 @@ interface KokakoActions {
     )
 
     fun toggleProxyServer()
+
+    fun setProxyServerRunning(running: Boolean)
 
     // Inspector
     fun selectFlow(id: String?)

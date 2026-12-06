@@ -1,8 +1,12 @@
 package dev.kokako
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -11,8 +15,10 @@ import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuBar
+import androidx.compose.ui.window.Notification
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import dev.kokako.engine.KokakoRuntime
 import dev.kokako.model.KokakoBuildInfo
@@ -160,6 +166,50 @@ fun main(args: Array<String>) {
         val windowState = rememberWindowState(size = DpSize(1360.dp, 860.dp))
         val isMac = PlatformInfo.isMacOs
         val shortcutDispatcher = remember(controller) { ShortcutDispatcher(controller, isMac) }
+        val trayAvailable = remember { isSystemTrayAvailable() }
+        val trayState = rememberTrayState()
+        var windowVisible by remember { mutableStateOf(true) }
+        var bringToFrontToken by remember { mutableIntStateOf(0) }
+
+        fun showMainWindow() {
+            windowVisible = true
+            windowState.isMinimized = false
+            bringToFrontToken++
+        }
+
+        fun quitApp() {
+            controller.shutdown()
+            runtime.shutdown()
+            exitApplication()
+        }
+
+        // Prevent leaving the app inaccessible if tray is turned off while window is hidden
+        LaunchedEffect(state.config.showSystemTray) {
+            if (!state.config.showSystemTray && !windowVisible) {
+                showMainWindow()
+            }
+        }
+
+        if (trayAvailable && state.config.showSystemTray) {
+            KokakoSystemTray(
+                state = state,
+                actions = controller,
+                trayState = trayState,
+                appIcon = appIcon,
+                windowVisible = windowVisible,
+                onShowWindow = { showMainWindow() },
+                onHideWindow = { windowVisible = false },
+                onOpenSection = { section ->
+                    controller.selectSection(section)
+                    showMainWindow()
+                },
+                onOpenQrModal = {
+                    controller.setShowQrModal(true)
+                    showMainWindow()
+                },
+                onQuit = { quitApp() },
+            )
+        }
 
         fun menuShortcut(action: ShortcutAction): KeyShortcut? =
             if (!state.config.keyboardShortcutsEnabled || state.recordingShortcutAction != null) {
@@ -177,14 +227,30 @@ fun main(args: Array<String>) {
 
         Window(
             onCloseRequest = {
-                runtime.shutdown()
-                exitApplication()
+                if (trayAvailable && state.config.showSystemTray && state.config.closeToTray) {
+                    windowVisible = false
+                    trayState.sendNotification(
+                        Notification(
+                            title = "Kokako is running in the tray",
+                            message = "Click the tray icon to reopen Kokako or toggle the proxy.",
+                        ),
+                    )
+                } else {
+                    quitApp()
+                }
             },
+            visible = windowVisible,
             title = "Kokako — HTTP/HTTPS Mock & Proxy Workbench",
             state = windowState,
             icon = appIcon?.let { BitmapPainter(it) },
             onPreviewKeyEvent = { shortcutDispatcher.onPreviewKeyEvent(it) },
         ) {
+            LaunchedEffect(bringToFrontToken) {
+                if (bringToFrontToken > 0) {
+                    window.toFront()
+                    window.requestFocus()
+                }
+            }
             MenuBar {
                 Menu("File") {
                     Item("Export All Flows to HAR...", shortcut = menuShortcut(ShortcutAction.EXPORT_HAR)) {
@@ -193,8 +259,7 @@ fun main(args: Array<String>) {
                     Item("Export Root CA (.crt)...", onClick = { controller.exportCaCert(der = false) })
                     Separator()
                     Item("Quit Kokako", shortcut = quitShortcut) {
-                        runtime.shutdown()
-                        exitApplication()
+                        quitApp()
                     }
                 }
                 Menu("Proxy") {

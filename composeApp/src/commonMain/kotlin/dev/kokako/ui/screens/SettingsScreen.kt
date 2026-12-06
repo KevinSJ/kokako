@@ -745,6 +745,25 @@ private fun AppearanceSettingsPane(
         ) { show ->
             actions.setShowWelcomeOnStartup(show)
         }
+        SettingToggleRow(
+            title = if (state.isMacOs) "Menu Bar Tray Quick Settings" else "System Tray Quick Settings",
+            subtitle =
+                if (state.traySupported) {
+                    "Show Kokako in the system tray to toggle the MITM proxy, Record/Diff modes, bandwidth, and mock groups quickly."
+                } else {
+                    "System tray is not reported as available in this desktop session; setting will apply when a tray is present."
+                },
+            checked = state.config.showSystemTray,
+        ) { show ->
+            actions.setShowSystemTray(show)
+        }
+        SettingToggleRow(
+            title = "Keep Running in Tray When Closing Window",
+            subtitle = "Closing the main window hides Kokako to the tray so the proxy stays active (use Quit Kokako to exit).",
+            checked = state.config.closeToTray,
+        ) { closeToTray ->
+            actions.setCloseToTray(closeToTray)
+        }
         Row(
             modifier =
                 Modifier
