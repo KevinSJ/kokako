@@ -1,0 +1,211 @@
+package dev.kokako
+
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyShortcut
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.MenuBar
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import dev.kokako.engine.KokakoRuntime
+import dev.kokako.model.KokakoBuildInfo
+import dev.kokako.model.WorkMode
+import dev.kokako.platform.PlatformInfo
+import dev.kokako.ui.KokakoApp
+import dev.kokako.ui.state.NavSection
+import dev.kokako.ui.state.SettingsCategory
+import org.jetbrains.skia.Image
+import java.nio.file.Path
+import java.nio.file.Paths
+import javax.swing.UIManager
+import kotlin.system.exitProcess
+
+private data class CliOptions(
+    val proxyPort: Int? = null,
+    val mockPort: Int? = null,
+    val dataDir: Path? = null,
+    val configPath: Path? = null,
+    val headless: Boolean = false,
+    val verifyStartup: Boolean = false,
+    val captureScreenshotsDir: Path? = null,
+)
+
+private fun parseArgs(args: Array<String>): CliOptions {
+    var proxyPort: Int? = null
+    var mockPort: Int? = null
+    var dataDir: Path? = null
+    var configPath: Path? = null
+    var headless = false
+    var verifyStartup = false
+    var captureDir: Path? = null
+
+    var i = 0
+    while (i < args.size) {
+        when (args[i]) {
+            "--proxy", "-p" -> proxyPort = args.getOrNull(++i)?.toIntOrNull()
+            "--mock", "-m" -> mockPort = args.getOrNull(++i)?.toIntOrNull()
+            "--data", "-d" -> dataDir = args.getOrNull(++i)?.let { Paths.get(it) }
+            "--config", "-c" -> configPath = args.getOrNull(++i)?.let { Paths.get(it) }
+            "--headless" -> headless = true
+            "--verify-startup" -> verifyStartup = true
+            "--capture-screenshots" -> captureDir = args.getOrNull(++i)?.let { Paths.get(it) }
+        }
+        i++
+    }
+    return CliOptions(proxyPort, mockPort, dataDir, configPath, headless, verifyStartup, captureDir)
+}
+
+private fun loadAppIconBitmap(): ImageBitmap? =
+    runCatching {
+        val stream =
+            Thread.currentThread().contextClassLoader.getResourceAsStream("icons/kokako-icon.png")
+                ?: return null
+        val bytes = stream.use { it.readBytes() }
+        Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    }.getOrNull()
+
+fun main(args: Array<String>) {
+    val opts = parseArgs(args)
+    val appIcon = loadAppIconBitmap()
+
+    if (opts.captureScreenshotsDir != null) {
+        ScreenshotCapture.captureAll(opts.captureScreenshotsDir, appIcon)
+        println("Captured Kokako screenshots to ${opts.captureScreenshotsDir}")
+        exitProcess(0)
+    }
+
+    if (opts.verifyStartup) {
+        val tmpHome =
+            java.nio.file.Files
+                .createTempDirectory("kokako-verify-")
+        val runtime =
+            KokakoRuntime(
+                homeDir = tmpHome,
+                customConfigPath = opts.configPath,
+                customMockDataDir = opts.dataDir,
+            )
+        val (proxyP, mockP) = runtime.start(proxyPortOverride = 0, mockPortOverride = 0)
+        require(proxyP > 0 && mockP > 0) { "Expected bound proxy and mock ports > 0" }
+        println("VERIFIED_STARTUP proxy=:$proxyP api=:$mockP ca=${runtime.ca.sha256Fingerprint()}")
+        runtime.shutdown()
+        tmpHome.toFile().deleteRecursively()
+        exitProcess(0)
+    }
+
+    val runtime =
+        KokakoRuntime(
+            customConfigPath = opts.configPath,
+            customMockDataDir = opts.dataDir,
+        )
+    runtime.start(opts.proxyPort, opts.mockPort)
+
+    if (opts.headless) {
+        println(
+            "Kokako v${KokakoBuildInfo.VERSION} headless mode running: " +
+                "proxy=:${runtime.proxyServer.boundPort.value} api=:${runtime.apiServer.boundPort.value}",
+        )
+        Runtime.getRuntime().addShutdownHook(Thread { runtime.shutdown() })
+        Thread.currentThread().join()
+        return
+    }
+
+    System.setProperty("apple.awt.application.name", "Kokako")
+    System.setProperty("apple.laf.useScreenMenuBar", "true")
+    runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+
+    val controller = KokakoController(runtime)
+
+    application {
+        val state by controller.uiState.collectAsState()
+        val windowState = rememberWindowState(size = DpSize(1360.dp, 860.dp))
+        val isMac = PlatformInfo.isMacOs
+
+        fun shortcut(
+            key: Key,
+            shift: Boolean = false,
+        ): KeyShortcut = KeyShortcut(key = key, meta = isMac, ctrl = !isMac, shift = shift)
+
+        Window(
+            onCloseRequest = {
+                runtime.shutdown()
+                exitApplication()
+            },
+            title = "Kokako — HTTP/HTTPS Mock & Proxy Workbench",
+            state = windowState,
+            icon = appIcon?.let { BitmapPainter(it) },
+        ) {
+            MenuBar {
+                Menu("File") {
+                    Item("Export All Flows to HAR...", shortcut = shortcut(Key.E)) {
+                        controller.exportHar(onlyChecked = false)
+                    }
+                    Item("Export Root CA (.crt)...", onClick = { controller.exportCaCert(der = false) })
+                    Separator()
+                    Item("Quit Kokako", shortcut = shortcut(Key.Q)) {
+                        runtime.shutdown()
+                        exitApplication()
+                    }
+                }
+                Menu("Proxy") {
+                    Item(
+                        text = if (state.status.proxyRunning) "Pause Proxy Server" else "Start Proxy Server",
+                        onClick = { controller.toggleProxyServer() },
+                    )
+                    Item(
+                        text = if (state.status.workMode == WorkMode.RECORD) "Switch to Normal Mode" else "Switch to Record Mode",
+                        shortcut = shortcut(Key.R),
+                    ) {
+                        val next = if (state.status.workMode == WorkMode.RECORD) WorkMode.NORMAL else WorkMode.RECORD
+                        controller.setWorkMode(next)
+                    }
+                    Item(
+                        text = if (state.status.diffMode) "Disable Diff Mode" else "Enable Diff Mode",
+                        shortcut = shortcut(Key.D),
+                    ) {
+                        controller.toggleDiffMode()
+                    }
+                    Item("Manage Excluded Hosts...") {
+                        controller.selectSection(NavSection.SETTINGS)
+                        controller.selectSettingsCategory(SettingsCategory.EXCLUSIONS)
+                    }
+                    Separator()
+                    Item("Clear Captured Flows", shortcut = shortcut(Key.K)) {
+                        controller.clearFlows()
+                    }
+                }
+                Menu("View") {
+                    Item("Inspector", shortcut = shortcut(Key.One)) { controller.selectSection(NavSection.INSPECTOR) }
+                    Item("Data Manager", shortcut = shortcut(Key.Two)) { controller.selectSection(NavSection.DATA_MANAGER) }
+                    Item("Extensions", shortcut = shortcut(Key.Three)) { controller.selectSection(NavSection.EXTENSIONS) }
+                    Item("Events", shortcut = shortcut(Key.Four)) { controller.selectSection(NavSection.EVENTS) }
+                    Item("Plugins", shortcut = shortcut(Key.Five)) { controller.selectSection(NavSection.PLUGINS) }
+                    Item("Settings", shortcut = shortcut(Key.Six)) { controller.selectSection(NavSection.SETTINGS) }
+                    Separator()
+                    Item("Toggle Dark / Light Theme", shortcut = shortcut(Key.T)) {
+                        controller.toggleThemeMode()
+                    }
+                    Item("Notice Center", shortcut = shortcut(Key.N)) {
+                        controller.toggleNoticeDrawer()
+                    }
+                }
+                Menu("Help") {
+                    Item("Mobile Connect & CA QR Code") {
+                        controller.setShowQrModal(true)
+                    }
+                }
+            }
+
+            KokakoApp(
+                state = state,
+                actions = controller,
+                appIcon = appIcon,
+            )
+        }
+    }
+}

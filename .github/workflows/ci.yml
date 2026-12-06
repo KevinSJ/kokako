@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build, Lint & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run Linter (ktlint + Compose Rules)
+        run: ./gradlew ktlintCheck --no-daemon
+
+      - name: Run full test suite and compilation checks
+        run: ./gradlew check --no-daemon
+
+      - name: Verify runtime startup and shutdown
+        run: ./gradlew :composeApp:run --args="--verify-startup" --no-daemon
+
+      - name: Build native desktop distributable
+        run: ./gradlew :composeApp:createDistributable --no-daemon
