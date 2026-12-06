@@ -32,14 +32,22 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Cache Gradle Configuration Cache
+        uses: actions/cache@v4
+        with:
+          path: .gradle/configuration-cache
+          key: ${{ runner.os }}-gradle-cc-jdk25-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml', 'gradle.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-cc-jdk25-
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
       - name: Run Linter (ktlint + Compose Rules)
-        run: ./gradlew ktlintCheck --no-daemon
+        run: ./gradlew ktlintCheck --configuration-cache --no-daemon
 
       - name: Run full test suite and compilation checks
-        run: ./gradlew check --no-daemon
+        run: ./gradlew check --configuration-cache --no-daemon
 
       - name: Run Chrome Extension Tests
         run: |
@@ -47,10 +55,10 @@ jobs:
           node --test chrome-extension/tests/extension.test.mjs
 
       - name: Verify runtime startup and shutdown
-        run: ./gradlew :composeApp:run --args="--verify-startup" --no-daemon
+        run: ./gradlew :composeApp:run --args="--verify-startup" --configuration-cache --no-daemon
 
       - name: Build native desktop distributable
-        run: ./gradlew :composeApp:createDistributable --no-daemon
+        run: ./gradlew :composeApp:createDistributable --configuration-cache --no-daemon
 
       - name: Print Compose packaging logs on failure
         if: failure()

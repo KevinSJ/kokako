@@ -31,16 +31,24 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Cache Gradle Configuration Cache
+        uses: actions/cache@v4
+        with:
+          path: .gradle/configuration-cache
+          key: ${{ runner.os }}-gradle-cc-jdk25-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml', 'gradle.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-cc-jdk25-
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
       - name: Run linter and tests
         run: |
-          ./gradlew ktlintCheck check --no-daemon
+          ./gradlew ktlintCheck check --configuration-cache --no-daemon
           node --test chrome-extension/tests/extension.test.mjs
 
       - name: Build Linux deb and app distributable
-        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable --no-daemon
+        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable --configuration-cache --no-daemon
 
       - name: Collect Linux release artifacts
         shell: bash
@@ -88,14 +96,22 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Cache Gradle Configuration Cache
+        uses: actions/cache@v4
+        with:
+          path: .gradle/configuration-cache
+          key: ${{ runner.os }}-gradle-cc-jdk25-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml', 'gradle.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-cc-jdk25-
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
       - name: Run linter and tests
-        run: ./gradlew ktlintCheck check --no-daemon
+        run: ./gradlew ktlintCheck check --configuration-cache --no-daemon
 
       - name: Build macOS dmg
-        run: ./gradlew :composeApp:packageDmg --no-daemon
+        run: ./gradlew :composeApp:packageDmg --configuration-cache --no-daemon
 
       - name: Collect macOS release artifacts
         shell: bash
