@@ -463,8 +463,16 @@ private fun AppearanceSettingsPane(
                 }
             }
         }
+        SettingToggleRow(
+            title = "Icon-Only Left Navigation Rail",
+            subtitle = "Show icons only in the left sidebar to maximize workspace width (hover icons for labels).",
+            checked = state.config.compactNavigationRail,
+        ) { compact ->
+            actions.setCompactNavigationRail(compact)
+        }
         Text(
-            "Detected Platform: ${state.platformLabel}  •  Primary Shortcut Modifier: ${state.shortcutModifier} (K = Clear Flows, F = Search, E = Export HAR, D = Diff)",
+            "Detected Platform: ${state.platformLabel}  •  Primary Shortcut Modifier: ${state.shortcutModifier} " +
+                "(K = Clear Flows, F = Search, E = Export HAR, D = Diff, B = Toggle Sidebar)",
             color = c.textSecondary,
             fontSize = 12.sp,
         )

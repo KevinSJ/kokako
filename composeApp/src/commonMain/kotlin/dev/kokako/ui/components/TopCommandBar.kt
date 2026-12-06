@@ -87,7 +87,7 @@ fun TopCommandBar(
                             .background(c.primary),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("M", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("K", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
             Text(

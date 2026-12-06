@@ -101,6 +101,7 @@ data class KokakoConfig(
     val enableTemplateRendering: Boolean = true,
     val verifyUpstreamSsl: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val compactNavigationRail: Boolean = false,
     val selectedIp: String = "",
 )
 

@@ -58,7 +58,7 @@ enum class SettingsCategory(
     EXCLUSIONS("Host Exclusion", "Bypass MITM for pinned or system domains"),
     CERTIFICATES("HTTPS & Root CA", "Trust setup, fingerprints, and downloads"),
     MOCK("Mock & Storage", "Mock directory, matching logic, and templates"),
-    APPEARANCE("Appearance & Platform", "Theme mode and desktop shortcuts"),
+    APPEARANCE("Appearance & Platform", "Theme mode, navigation rail, and desktop shortcuts"),
     RAW_CONFIG("Raw Config (conf.json)", "Direct JSON configuration editor"),
 }
 
@@ -153,6 +153,10 @@ interface KokakoActions {
     fun setBandwidth(preset: BandwidthPreset)
 
     fun toggleThemeMode()
+
+    fun setCompactNavigationRail(compact: Boolean)
+
+    fun toggleNavigationRailMode()
 
     fun selectIp(ip: String)
 

@@ -190,6 +190,12 @@ fun main(args: Array<String>) {
                     Item("Toggle Dark / Light Theme", shortcut = shortcut(Key.T)) {
                         controller.toggleThemeMode()
                     }
+                    Item(
+                        text = if (state.config.compactNavigationRail) "Show Navigation Labels" else "Icon-Only Navigation Rail",
+                        shortcut = shortcut(Key.B),
+                    ) {
+                        controller.toggleNavigationRailMode()
+                    }
                     Item("Notice Center", shortcut = shortcut(Key.N)) {
                         controller.toggleNoticeDrawer()
                     }

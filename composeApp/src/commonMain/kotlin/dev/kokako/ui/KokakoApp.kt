@@ -75,7 +75,9 @@ fun KokakoApp(
                     Row(modifier = Modifier.fillMaxSize()) {
                         KokakoNavigationRail(
                             activeSection = state.activeSection,
+                            iconOnly = state.config.compactNavigationRail,
                             onSelect = { actions.selectSection(it) },
+                            onToggleIconOnly = { actions.toggleNavigationRailMode() },
                         )
                         Box(Modifier.width(1.dp).fillMaxHeight().background(c.border))
 

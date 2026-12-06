@@ -14,8 +14,10 @@ import dev.kokako.model.FlowRequest
 import dev.kokako.model.FlowResponse
 import dev.kokako.model.FlowSource
 import dev.kokako.model.HostExclusionRule
+import dev.kokako.model.KokakoConfig
 import dev.kokako.model.MockDataItem
 import dev.kokako.template.TemplateRenderer
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -264,5 +266,20 @@ class CommonDomainTest {
         val curl = CurlGenerator.generate(flow)
         assertTrue(curl.contains("curl -X 'POST'"))
         assertTrue(curl.contains("https://api.demo.dev/user"))
+    }
+
+    @Test
+    fun configSerializationSupportsCompactNavigationRail() {
+        val defaultCfg = KokakoConfig()
+        assertFalse(defaultCfg.compactNavigationRail)
+
+        val compactCfg = KokakoConfig(compactNavigationRail = true)
+        val encoded = json.encodeToString(compactCfg)
+        assertTrue(encoded.contains("\"compactNavigationRail\":true"))
+        val decoded = json.decodeFromString<KokakoConfig>(encoded)
+        assertTrue(decoded.compactNavigationRail)
+
+        val legacyDecoded = json.decodeFromString<KokakoConfig>("""{"proxyPort":4272,"mockPort":9090}""")
+        assertFalse(legacyDecoded.compactNavigationRail)
     }
 }

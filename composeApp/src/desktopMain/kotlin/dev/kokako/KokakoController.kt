@@ -221,6 +221,15 @@ class KokakoController(
         runtime.configManager.update { it.copy(themeMode = next) }
     }
 
+    override fun setCompactNavigationRail(compact: Boolean) {
+        runtime.configManager.update { it.copy(compactNavigationRail = compact) }
+    }
+
+    override fun toggleNavigationRailMode() {
+        val next = !runtime.configManager.config.value.compactNavigationRail
+        setCompactNavigationRail(next)
+    }
+
     override fun selectIp(ip: String) {
         runtime.configManager.update { it.copy(selectedIp = ip) }
         showToast("Selected LAN IP: $ip")
