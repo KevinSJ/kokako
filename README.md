@@ -95,7 +95,16 @@ Download native installers from [**Releases v0.1**](https://github.com/KevinSJ/k
 ### Trusting the Kokako Root CA (for HTTPS Inspection)
 When Kokako starts, it generates your local Root CA in `~/.kokako/ca/kokako-ca.crt`.
 - **Mobile devices (iOS / Android)**: Set your device HTTP proxy to `<Your-LAN-IP>:4272`, scan the QR code inside Kokako (or open `http://mitm.it` / `http://kokako.ca`), and install & trust the certificate.
-- **macOS**:
+- **macOS (iOS Simulator & Android Emulator)**:
+  ```bash
+  # Trust Kokako Root CA on all booted iOS Simulators and running Android Emulators (incl. Android 14+ APEX Conscrypt)
+  ./scripts/setup-emulator-ca.sh
+
+  # Or target a specific platform / automatically configure Android Emulator HTTP proxy (10.0.2.2:4272)
+  ./scripts/setup-emulator-ca.sh --ios
+  ./scripts/setup-emulator-ca.sh --android --set-proxy
+  ```
+- **macOS (Host Keychain)**:
   ```bash
   sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.kokako/ca/kokako-ca.crt
   ```
