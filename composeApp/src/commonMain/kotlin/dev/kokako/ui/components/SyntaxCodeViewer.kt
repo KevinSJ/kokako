@@ -261,18 +261,48 @@ fun SyntaxCodeEditor(
     }
 }
 
-private fun highlightCode(
+internal fun highlightCode(
     source: String,
     lang: CodeLanguage,
     c: KokakoColors,
 ): AnnotatedString {
     if (source.length > 100_000) return AnnotatedString(source)
-    return when (lang) {
-        CodeLanguage.JSON -> highlightJson(source, c)
-        CodeLanguage.JAVASCRIPT -> highlightJs(source, c)
-        CodeLanguage.HEADERS -> highlightHeaders(source, c)
-        CodeLanguage.PLAIN -> AnnotatedString(source)
+    // Highlighting is purely cosmetic: never let it take down the UI (falls back to plain text).
+    return runCatching {
+        when (lang) {
+            CodeLanguage.JSON -> highlightJson(source, c)
+            CodeLanguage.JAVASCRIPT -> highlightJs(source, c)
+            CodeLanguage.HEADERS -> highlightHeaders(source, c)
+            CodeLanguage.PLAIN -> AnnotatedString(source)
+        }
+    }.getOrElse { AnnotatedString(source) }
+}
+
+/**
+ * Returns the index just past the closing [quote] of a string literal starting at [start]
+ * (which must point at the opening quote), honoring backslash escapes. Unterminated strings
+ * end at [stopAtNewline] line breaks (JS) or end of text.
+ *
+ * Implemented as a plain loop on purpose: regexes like `"([^"\\]|\\.)*"` recurse once per
+ * character in java.util.regex and throw StackOverflowError on long values (e.g. response bodies).
+ */
+private fun scanStringLiteral(
+    text: String,
+    start: Int,
+    quote: Char,
+    stopAtNewline: Boolean,
+): Int {
+    var i = start + 1
+    while (i < text.length) {
+        val ch = text[i]
+        when {
+            ch == '\\' -> i += 2
+            ch == quote -> return i + 1
+            stopAtNewline && ch == '\n' -> return i
+            else -> i++
+        }
     }
+    return text.length
 }
 
 private fun highlightJson(
@@ -281,30 +311,53 @@ private fun highlightJson(
 ): AnnotatedString =
     buildAnnotatedString {
         append(text)
-        val keyRegex = Regex("\"([^\"\\\\]|\\\\.)*\"(?=\\s*:)")
-        val stringRegex = Regex(":\\s*(\"([^\"\\\\]|\\\\.)*\")")
-        val arrayStringRegex = Regex("""(?<=[\[,]\s{0,16})("([^"\\]|\\.)*")""")
-        val numberRegex = Regex("""(?<=[:\[,\s])(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=[,\]\}\s]|$)""")
-        val boolRegex = Regex("""\b(true|false|null)\b""")
+        val keyStyle = SpanStyle(color = c.codeKey, fontWeight = FontWeight.Medium)
+        val stringStyle = SpanStyle(color = c.codeString)
+        val numberStyle = SpanStyle(color = c.codeNumber)
+        val boolStyle = SpanStyle(color = c.codeBoolean, fontWeight = FontWeight.SemiBold)
 
-        for (m in stringRegex.findAll(text)) {
-            val g = m.groups[1] ?: continue
-            addStyle(SpanStyle(color = c.codeString), g.range.first, g.range.last + 1)
-        }
-        for (m in arrayStringRegex.findAll(text)) {
-            val g = m.groups[1] ?: continue
-            addStyle(SpanStyle(color = c.codeString), g.range.first, g.range.last + 1)
-        }
-        for (m in keyRegex.findAll(text)) {
-            addStyle(SpanStyle(color = c.codeKey, fontWeight = FontWeight.Medium), m.range.first, m.range.last + 1)
-        }
-        for (m in numberRegex.findAll(text)) {
-            addStyle(SpanStyle(color = c.codeNumber), m.range.first, m.range.last + 1)
-        }
-        for (m in boolRegex.findAll(text)) {
-            addStyle(SpanStyle(color = c.codeBoolean, fontWeight = FontWeight.SemiBold), m.range.first, m.range.last + 1)
+        var i = 0
+        val n = text.length
+        while (i < n) {
+            val ch = text[i]
+            when {
+                ch == '"' -> {
+                    val end = scanStringLiteral(text, i, '"', stopAtNewline = false)
+                    var j = end
+                    while (j < n && text[j].isWhitespace()) j++
+                    addStyle(if (j < n && text[j] == ':') keyStyle else stringStyle, i, end)
+                    i = end
+                }
+
+                ch == '-' || ch.isDigit() -> {
+                    val prev = if (i > 0) text[i - 1] else ' '
+                    var j = i + 1
+                    while (j < n && (text[j].isLetterOrDigit() || text[j] in ".+-")) j++
+                    val isNumberToken = (prev in ":[," || prev.isWhitespace()) && text.substring(i, j).let { JSON_NUMBER.matches(it) }
+                    if (isNumberToken) addStyle(numberStyle, i, j)
+                    i = j
+                }
+
+                ch.isLetter() -> {
+                    var j = i + 1
+                    while (j < n && text[j].isLetterOrDigit()) j++
+                    when (text.substring(i, j)) {
+                        "true", "false", "null" -> addStyle(boolStyle, i, j)
+                    }
+                    i = j
+                }
+
+                else -> i++
+            }
         }
     }
+
+private val JSON_NUMBER = Regex("""-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?""")
+
+private val JS_KEYWORDS =
+    setOf("function", "var", "let", "const", "if", "else", "return", "for", "while", "true", "false", "null", "new", "typeof")
+private val JS_API =
+    setOf("onRequest", "onRequestUpstream", "onResponseUpstream", "onResponse", "onEvent", "encoder", "decoder", "killFlow", "issue", "log")
 
 private fun highlightJs(
     text: String,
@@ -312,23 +365,41 @@ private fun highlightJs(
 ): AnnotatedString =
     buildAnnotatedString {
         append(text)
-        val kwRegex = Regex("""\b(function|var|let|const|if|else|return|for|while|true|false|null|new|typeof)\b""")
-        val fnApiRegex =
-            Regex("""\b(onRequest|onRequestUpstream|onResponseUpstream|onResponse|onEvent|encoder|decoder|killFlow|issue|log)\b""")
-        val strRegex = Regex("""("([^"\\]|\\.)*"|'([^'\\]|\\.)*')""")
-        val commentRegex = Regex("""//.*""", RegexOption.MULTILINE)
+        val kwStyle = SpanStyle(color = c.codeBoolean, fontWeight = FontWeight.SemiBold)
+        val apiStyle = SpanStyle(color = c.codeKey, fontWeight = FontWeight.SemiBold)
+        val stringStyle = SpanStyle(color = c.codeString)
+        val commentStyle = SpanStyle(color = c.codeComment)
 
-        for (m in kwRegex.findAll(text)) {
-            addStyle(SpanStyle(color = c.codeBoolean, fontWeight = FontWeight.SemiBold), m.range.first, m.range.last + 1)
-        }
-        for (m in fnApiRegex.findAll(text)) {
-            addStyle(SpanStyle(color = c.codeKey, fontWeight = FontWeight.SemiBold), m.range.first, m.range.last + 1)
-        }
-        for (m in strRegex.findAll(text)) {
-            addStyle(SpanStyle(color = c.codeString), m.range.first, m.range.last + 1)
-        }
-        for (m in commentRegex.findAll(text)) {
-            addStyle(SpanStyle(color = c.codeComment), m.range.first, m.range.last + 1)
+        var i = 0
+        val n = text.length
+        while (i < n) {
+            val ch = text[i]
+            when {
+                ch == '/' && i + 1 < n && text[i + 1] == '/' -> {
+                    val end = text.indexOf('\n', i).let { if (it < 0) n else it }
+                    addStyle(commentStyle, i, end)
+                    i = end
+                }
+
+                ch == '"' || ch == '\'' -> {
+                    val end = scanStringLiteral(text, i, ch, stopAtNewline = true)
+                    addStyle(stringStyle, i, end)
+                    i = end
+                }
+
+                ch.isLetter() || ch == '_' || ch == '$' -> {
+                    var j = i + 1
+                    while (j < n && (text[j].isLetterOrDigit() || text[j] == '_' || text[j] == '$')) j++
+                    val word = text.substring(i, j)
+                    when (word) {
+                        in JS_KEYWORDS -> addStyle(kwStyle, i, j)
+                        in JS_API -> addStyle(apiStyle, i, j)
+                    }
+                    i = j
+                }
+
+                else -> i++
+            }
         }
     }
 
