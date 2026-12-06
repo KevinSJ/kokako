@@ -189,6 +189,6 @@ data class StatusSnapshot(
 
 object KokakoBuildInfo {
     const val APP_NAME = "Kokako"
-    const val VERSION = "0.1.0"
-    const val TAG = "v0.1"
+    const val VERSION = "0.3.0"
+    const val TAG = "v0.3"
 }
