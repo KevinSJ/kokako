@@ -357,6 +357,19 @@ class KokakoProxyServer(
             if (uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true)) return false
             return uri.substringBefore('?') in PORTAL_PATHS
         }
+
+        internal fun parseAuthority(
+            authority: String,
+            defaultPort: Int,
+        ): Pair<String, Int> {
+            val lastColon = authority.lastIndexOf(':')
+            if (lastColon > 0 && !authority.endsWith("]")) {
+                val host = authority.substring(0, lastColon).removePrefix("[").removeSuffix("]")
+                val port = authority.substring(lastColon + 1).toIntOrNull() ?: defaultPort
+                return host to port
+            }
+            return authority.removePrefix("[").removeSuffix("]") to defaultPort
+        }
     }
 
     private fun serveCertPortal(
@@ -411,19 +424,6 @@ class KokakoProxyServer(
         val cleanPath = if (rawUri.startsWith("/")) rawUri else "/$rawUri"
         val safeHost = hostHeader.ifBlank { "localhost" }
         return "$scheme://$safeHost$cleanPath"
-    }
-
-    private fun parseAuthority(
-        authority: String,
-        defaultPort: Int,
-    ): Pair<String, Int> {
-        val lastColon = authority.lastIndexOf(':')
-        if (lastColon > 0 && !authority.endsWith("]")) {
-            val host = authority.substring(0, lastColon).removePrefix("[").removeSuffix("]")
-            val port = authority.substring(lastColon + 1).toIntOrNull() ?: defaultPort
-            return host to port
-        }
-        return authority.removePrefix("[").removeSuffix("]") to defaultPort
     }
 
     private fun buildPortalHtml(
