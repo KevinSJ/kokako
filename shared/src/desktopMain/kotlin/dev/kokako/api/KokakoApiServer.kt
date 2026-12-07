@@ -101,7 +101,8 @@ class KokakoApiServer(
             mockPortProvider = { _boundPort.value.takeIf { it > 0 } ?: configManager.config.value.mockPort },
         )
 
-    private var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
+    internal var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
+        private set
 
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()

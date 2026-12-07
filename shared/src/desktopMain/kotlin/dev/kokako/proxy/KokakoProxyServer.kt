@@ -56,7 +56,8 @@ class KokakoProxyServer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var bossGroup: EventLoopGroup? = null
     private var workerGroup: EventLoopGroup? = null
-    private var serverChannel: Channel? = null
+    internal var serverChannel: Channel? = null
+        private set
 
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
