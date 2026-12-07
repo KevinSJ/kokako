@@ -36,14 +36,30 @@ data class MockRequestSpec(
     val method: String = "GET",
     val headers: Map<String, String> = emptyMap(),
     val data: String = "",
-)
+    val rawHeaders: List<HeaderEntry> = emptyList(),
+) {
+    fun allHeaders(): List<HeaderEntry> =
+        if (rawHeaders.isNotEmpty()) {
+            rawHeaders
+        } else {
+            headers.entries.map { (k, v) -> HeaderEntry(k, v) }
+        }
+}
 
 @Serializable
 data class MockResponseSpec(
     val code: Int = 200,
     val headers: Map<String, String> = mapOf("Content-Type" to "application/json"),
     val data: String = "{}",
-)
+    val rawHeaders: List<HeaderEntry> = emptyList(),
+) {
+    fun allHeaders(): List<HeaderEntry> =
+        if (rawHeaders.isNotEmpty()) {
+            rawHeaders
+        } else {
+            headers.entries.map { (k, v) -> HeaderEntry(k, v) }
+        }
+}
 
 @Serializable
 data class MockDataItem(

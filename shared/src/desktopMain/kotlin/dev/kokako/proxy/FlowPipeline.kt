@@ -12,8 +12,10 @@ import dev.kokako.model.FlowRecord
 import dev.kokako.model.FlowRequest
 import dev.kokako.model.FlowResponse
 import dev.kokako.model.FlowSource
+import dev.kokako.model.HeaderEntry
 import dev.kokako.model.HeaderTarget
 import dev.kokako.model.WorkMode
+import dev.kokako.model.toHeaderMap
 import dev.kokako.plugin.PluginManager
 import dev.kokako.store.EventBus
 import dev.kokako.store.FlowStore
@@ -128,11 +130,11 @@ class FlowPipeline(
         // 2. Request decoders, modifiers & browser/desktop header rules
         flow = extensionEngine.runFlowHooks(HookPhase.DECODER, flow)
         flow = extensionEngine.runFlowHooks(HookPhase.ON_REQUEST, flow)
-        val (modifiedReqHeaders, appliedReqRules) =
-            HeaderRuleEngine.apply(
+        val (modifiedReqRawHeaders, appliedReqRules) =
+            HeaderRuleEngine.applyEntries(
                 url = flow.request.url,
                 target = HeaderTarget.REQUEST,
-                headers = flow.request.headers,
+                headers = flow.request.allHeaders(),
                 rules = cfg.headerRules,
             )
         if (appliedReqRules.isNotEmpty()) {
@@ -147,7 +149,11 @@ class FlowPipeline(
                 }
             flow =
                 flow.copy(
-                    request = flow.request.copy(headers = modifiedReqHeaders),
+                    request =
+                        flow.request.copy(
+                            headers = modifiedReqRawHeaders.toHeaderMap(),
+                            rawHeaders = modifiedReqRawHeaders,
+                        ),
                     actions = flow.actions + headerActions,
                 )
         }
@@ -181,26 +187,30 @@ class FlowPipeline(
                     rawTemplate
                 }
             rawRespBytes = renderedBody.toByteArray(Charsets.UTF_8)
-            val respHeaders =
-                mockHit.data.response.headers
-                    .toMutableMap()
+            val respRawHeaders =
+                mockHit.data.response
+                    .allHeaders()
+                    .toMutableList()
             if (cfg.injectResponseHeaders) {
-                respHeaders["isMocked"] = "True"
-                respHeaders["lyrebird"] = "mock"
+                respRawHeaders.removeAll { it.name.equals("isMocked", ignoreCase = true) || it.name.equals("lyrebird", ignoreCase = true) }
+                respRawHeaders += HeaderEntry("isMocked", "True")
+                respRawHeaders += HeaderEntry("lyrebird", "mock")
             }
             if (mockHit.data.response.code != 204 && mockHit.data.response.code != 304) {
-                respHeaders["Content-Length"] = rawRespBytes.size.toString()
+                respRawHeaders.removeAll { it.name.equals("Content-Length", ignoreCase = true) }
+                respRawHeaders += HeaderEntry("Content-Length", rawRespBytes.size.toString())
             }
 
             val mockResp =
                 FlowResponse(
                     code = mockHit.data.response.code,
                     reason = defaultStatusReason(mockHit.data.response.code),
-                    headers = respHeaders,
+                    headers = respRawHeaders.toHeaderMap(),
                     timestamp = System.currentTimeMillis() / 1000.0,
                     data = renderedBody,
                     mock = "mock",
                     size = rawRespBytes.size.toLong(),
+                    rawHeaders = respRawHeaders,
                 )
             val action =
                 FlowAction(
@@ -243,23 +253,24 @@ class FlowPipeline(
             val notFoundJson =
                 """{"code":3000,"message":"No mock rule matched and no upstream target (URL path or ${cfg.proxyHeaders.host} header) was provided"}"""
             rawRespBytes = notFoundJson.toByteArray(Charsets.UTF_8)
-            val errHeaders =
-                linkedMapOf(
-                    "Content-Type" to "application/json",
-                    "Content-Length" to rawRespBytes.size.toString(),
+            val errRawHeaders =
+                mutableListOf(
+                    HeaderEntry("Content-Type", "application/json"),
+                    HeaderEntry("Content-Length", rawRespBytes.size.toString()),
                 )
             if (cfg.injectResponseHeaders) {
-                errHeaders["lyrebird"] = "mock"
+                errRawHeaders += HeaderEntry("lyrebird", "mock")
             }
             val errResp =
                 FlowResponse(
                     code = 404,
                     reason = "Not Found",
-                    headers = errHeaders,
+                    headers = errRawHeaders.toHeaderMap(),
                     timestamp = System.currentTimeMillis() / 1000.0,
                     data = notFoundJson,
                     mock = "mock",
                     size = rawRespBytes.size.toLong(),
+                    rawHeaders = errRawHeaders,
                 )
             flow =
                 flow.copy(
@@ -299,11 +310,11 @@ class FlowPipeline(
         // 4b. Browser/desktop response header rules (skipped when response header injection is toggled off)
         val latestCfg = configManager.config.value
         if (latestCfg.injectResponseHeaders) {
-            val (modifiedRespHeaders, appliedRespRules) =
-                HeaderRuleEngine.apply(
+            val (modifiedRespRawHeaders, appliedRespRules) =
+                HeaderRuleEngine.applyEntries(
                     url = flow.request.url,
                     target = HeaderTarget.RESPONSE,
-                    headers = flow.response.headers,
+                    headers = flow.response.allHeaders(),
                     rules = latestCfg.headerRules,
                 )
             if (appliedRespRules.isNotEmpty()) {
@@ -318,7 +329,11 @@ class FlowPipeline(
                     }
                 flow =
                     flow.copy(
-                        response = flow.response.copy(headers = modifiedRespHeaders),
+                        response =
+                            flow.response.copy(
+                                headers = modifiedRespRawHeaders.toHeaderMap(),
+                                rawHeaders = modifiedRespRawHeaders,
+                            ),
                         actions = flow.actions + headerActions,
                     )
             }
@@ -378,6 +393,7 @@ class FlowPipeline(
             headers: Map<String, String>,
             bodyBytes: ByteArray,
             contentType: String?,
+            rawHeaders: List<HeaderEntry> = emptyList(),
         ): FlowRequest {
             val uri = runCatching { URI(fullUrl) }.getOrNull()
             val scheme = uri?.scheme?.lowercase() ?: "http"
@@ -414,6 +430,7 @@ class FlowPipeline(
                 data = textBody,
                 isBinary = !isText,
                 rawBase64 = base64,
+                rawHeaders = if (rawHeaders.isNotEmpty()) rawHeaders else headers.entries.map { (k, v) -> HeaderEntry(k, v) },
             )
         }
 

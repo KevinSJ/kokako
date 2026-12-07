@@ -605,6 +605,115 @@ class EngineIntegrationTest {
         }
     }
 
+    @Test
+    fun multipleSetCookieHeadersArePreservedEndToEnd() {
+        val tmp = Files.createTempDirectory("kokako-cookies-")
+        val upstreamPort = ServerSocket(0).use { it.localPort }
+        val expectedCookies =
+            listOf(
+                "session=abc123; Path=/; HttpOnly; SameSite=Lax",
+                "csrf=tok456; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/; Secure",
+                "prefs=theme%3Ddark; Path=/",
+            )
+        val upstream =
+            embeddedServer(Netty, port = upstreamPort) {
+                routing {
+                    get("/login") {
+                        expectedCookies.forEach { cookie ->
+                            call.response.headers.append("Set-Cookie", cookie)
+                        }
+                        call.respondText("""{"ok":true}""", ContentType.Application.Json)
+                    }
+                }
+            }.start(wait = false)
+
+        val runtime = KokakoRuntime(homeDir = tmp, seedSampleMockData = false)
+        try {
+            val (proxyPort, apiPort) = runtime.start(proxyPortOverride = 0, mockPortOverride = 0)
+            // Add a response HeaderRule alongside the built-in JS onResponse extension to confirm neither swallows Set-Cookie
+            runtime.configManager.upsertHeaderRule(
+                HeaderRule(
+                    id = "r-trace",
+                    urlPattern = "*/login*",
+                    target = HeaderTarget.RESPONSE,
+                    operation = HeaderOperation.SET,
+                    headerName = "X-Trace",
+                    headerValue = "multi-cookie",
+                ),
+            )
+
+            val proxyClient =
+                OkHttpClient
+                    .Builder()
+                    .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort)))
+                    .build()
+
+            // 1. Proxied response via KokakoProxyServer must preserve all 3 Set-Cookie headers
+            proxyClient.newCall(Request.Builder().url("http://127.0.0.1:$upstreamPort/login").build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals(expectedCookies, resp.headers("Set-Cookie"))
+                assertEquals("multi-cookie", resp.header("X-Trace"))
+                assertEquals("Kokako-Workbench", resp.header("X-Kokako-Tag"))
+            }
+
+            // 2. Captured FlowRecord & HAR export must retain all 3 Set-Cookie headers
+            val captured =
+                runtime.flowStore.flows.value
+                    .first { it.request.path == "/login" }
+            val capturedCookies =
+                captured.response
+                    .allHeaders()
+                    .filter { it.name.equals("Set-Cookie", ignoreCase = true) }
+                    .map { it.value }
+            assertEquals(expectedCookies, capturedCookies)
+            val harEntry =
+                dev.kokako.har.HarExporter
+                    .toHarEntry(captured)
+            assertEquals(listOf("session", "csrf", "prefs"), harEntry.response.cookies.map { it.name })
+
+            // 3. Direct-connect /mock/ endpoint must also preserve all 3 Set-Cookie headers
+            val directClient = OkHttpClient()
+            directClient
+                .newCall(Request.Builder().url("http://127.0.0.1:$apiPort/mock/http://127.0.0.1:$upstreamPort/login").build())
+                .execute()
+                .use { resp ->
+                    assertEquals(200, resp.code)
+                    assertEquals(expectedCookies, resp.headers("Set-Cookie"))
+                }
+
+            // 4. Recorded / saved mock replay must preserve all 3 Set-Cookie headers
+            val grp = runtime.dataManager.addGroup(name = "CookieGroup")
+            runtime.dataManager.activate(grp.id)
+            runtime.dataManager.saveFlowToGroup(captured, grp.id)
+            proxyClient.newCall(Request.Builder().url("http://127.0.0.1:$upstreamPort/login").build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("True", resp.header("isMocked"))
+                assertEquals(expectedCookies, resp.headers("Set-Cookie"))
+            }
+
+            // 5. APPEND HeaderRule on Set-Cookie must add a 4th distinct Set-Cookie header (never comma-joined)
+            val extraCookie = "extra=4; Path=/"
+            runtime.configManager.upsertHeaderRule(
+                HeaderRule(
+                    id = "r-append-cookie",
+                    urlPattern = "*/login*",
+                    target = HeaderTarget.RESPONSE,
+                    operation = HeaderOperation.APPEND,
+                    headerName = "Set-Cookie",
+                    headerValue = extraCookie,
+                ),
+            )
+            proxyClient.newCall(Request.Builder().url("http://127.0.0.1:$upstreamPort/login").build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals(expectedCookies + extraCookie, resp.headers("Set-Cookie"))
+            }
+        } finally {
+            runCatching { upstream.stop(100, 500) }
+            runtime.shutdown()
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
     private fun clientTrustingCert(
         cert: X509Certificate,
         proxy: Proxy,

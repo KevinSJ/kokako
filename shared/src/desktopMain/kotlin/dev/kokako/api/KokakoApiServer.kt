@@ -1035,7 +1035,9 @@ class KokakoApiServer(
     private suspend fun handleDirectMock(call: ApplicationCall) {
         val cfg = configManager.config.value
         val reqHeaders = linkedMapOf<String, String>()
+        val rawReqHeaders = mutableListOf<dev.kokako.model.HeaderEntry>()
         call.request.headers.forEach { name, values ->
+            values.forEach { v -> rawReqHeaders += dev.kokako.model.HeaderEntry(name, v) }
             reqHeaders[name] = values.joinToString(", ")
         }
 
@@ -1131,6 +1133,7 @@ class KokakoApiServer(
                 headers = reqHeaders,
                 bodyBytes = bodyBytes,
                 contentType = contentType,
+                rawHeaders = rawReqHeaders,
             )
         val clientAddr =
             reqHeaders.entries
@@ -1146,9 +1149,9 @@ class KokakoApiServer(
             }
 
         val resp = result.flow.response
-        resp.headers.forEach { (k, v) ->
+        resp.allHeaders().forEach { (k, v) ->
             if (!k.equals("content-type", true) && !k.equals("content-length", true) && !k.equals("transfer-encoding", true)) {
-                call.response.header(k, v)
+                call.response.headers.append(k, v)
             }
         }
         val respContentType =

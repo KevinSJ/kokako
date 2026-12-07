@@ -1,6 +1,7 @@
 package dev.kokako.har
 
 import dev.kokako.model.FlowRecord
+import dev.kokako.model.HeaderEntry
 import dev.kokako.model.KokakoBuildInfo
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -62,7 +63,7 @@ object HarExporter {
         epochToIsoUtc: (Double) -> String = ::formatEpochSecondsIsoUtc,
     ): HarEntry {
         val totalMs = (flow.durationSeconds * 1000.0).coerceAtLeast(0.0)
-        val reqHeaders = flow.request.headers.map { (k, v) -> HarNameValue(k, v) }
+        val reqHeaders = flow.request.allHeaders().map { HarNameValue(it.name, it.value) }
         val reqCookies = parseRequestCookies(flow.request.headers)
         val queryPairs = parseQueryPairs(flow.request.params, flow.request.query)
         val reqMime = headerValueIgnoreCase(flow.request.headers, "Content-Type") ?: "application/octet-stream"
@@ -87,8 +88,8 @@ object HarExporter {
                 null
             }
 
-        val respHeaders = flow.response.headers.map { (k, v) -> HarNameValue(k, v) }
-        val respCookies = parseSetCookieHeaders(flow.response.headers)
+        val respHeaders = flow.response.allHeaders().map { HarNameValue(it.name, it.value) }
+        val respCookies = parseSetCookieHeaders(flow.response.allHeaders())
         val respMime = headerValueIgnoreCase(flow.response.headers, "Content-Type") ?: "application/octet-stream"
         val respBodySize =
             if (flow.response.size > 0) {
@@ -219,8 +220,8 @@ object HarExporter {
         }
     }
 
-    private fun parseSetCookieHeaders(headers: Map<String, String>): List<HarCookie> =
-        headers.entries.filter { it.key.equals("Set-Cookie", ignoreCase = true) }.mapNotNull { (_, v) ->
+    private fun parseSetCookieHeaders(headers: List<HeaderEntry>): List<HarCookie> =
+        headers.filter { it.name.equals("Set-Cookie", ignoreCase = true) }.mapNotNull { (_, v) ->
             val segments = v.split(';').map { it.trim() }
             val first = segments.firstOrNull() ?: return@mapNotNull null
             val eq = first.indexOf('=')

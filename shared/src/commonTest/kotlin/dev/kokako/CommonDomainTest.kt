@@ -489,4 +489,74 @@ class CommonDomainTest {
         assertTrue(legacyDecoded.keyboardShortcutsEnabled)
         assertTrue(legacyDecoded.keyboardShortcuts.isEmpty())
     }
+
+    @Test
+    fun headerRuleEngineAndHarExporterPreserveMultipleSetCookieHeaders() {
+        val raw =
+            listOf(
+                dev.kokako.model.HeaderEntry("Content-Type", "application/json"),
+                dev.kokako.model.HeaderEntry("Set-Cookie", "sid=abc; Path=/; HttpOnly"),
+                dev.kokako.model.HeaderEntry("Set-Cookie", "csrf=xyz; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/; Secure"),
+            )
+        val rules =
+            listOf(
+                HeaderRule(
+                    id = "r1",
+                    urlPattern = "*",
+                    target = HeaderTarget.RESPONSE,
+                    operation = HeaderOperation.SET,
+                    headerName = "X-Trace",
+                    headerValue = "1",
+                ),
+                HeaderRule(
+                    id = "r2",
+                    urlPattern = "*",
+                    target = HeaderTarget.RESPONSE,
+                    operation = HeaderOperation.APPEND,
+                    headerName = "Set-Cookie",
+                    headerValue = "pref=dark; Path=/",
+                ),
+            )
+        val (updated, applied) =
+            HeaderRuleEngine.applyEntries(
+                url = "https://api.example.com/login",
+                target = HeaderTarget.RESPONSE,
+                headers = raw,
+                rules = rules,
+            )
+        assertEquals(2, applied.size)
+        val cookies = updated.filter { it.name.equals("Set-Cookie", ignoreCase = true) }.map { it.value }
+        assertEquals(
+            listOf(
+                "sid=abc; Path=/; HttpOnly",
+                "csrf=xyz; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/; Secure",
+                "pref=dark; Path=/",
+            ),
+            cookies,
+        )
+
+        val flow =
+            FlowRecord(
+                id = "multi-cookie-flow",
+                startTime = 1_700_000_000.0,
+                durationSeconds = 0.05,
+                source = FlowSource.PROXY,
+                request = FlowRequest(url = "https://api.example.com/login", method = "POST"),
+                response =
+                    FlowResponse(
+                        code = 200,
+                        reason = "OK",
+                        headers = updated.associate { it.name to it.value },
+                        rawHeaders = updated,
+                        data = """{"ok":true}""",
+                    ),
+            )
+        val harEntry = HarExporter.toHarEntry(flow)
+        val harSetCookies =
+            harEntry.response.headers
+                .filter { it.name.equals("Set-Cookie", ignoreCase = true) }
+                .map { it.value }
+        assertEquals(cookies, harSetCookies)
+        assertEquals(listOf("sid", "csrf", "pref"), harEntry.response.cookies.map { it.name })
+    }
 }

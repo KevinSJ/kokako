@@ -201,15 +201,18 @@ class DataManager(
     ): MockNode {
         val targetGroupId = groupId?.takeIf { idMap[it]?.isGroup == true } ?: _rootNode.value.id
         val pathTitle = "${flow.request.method} ${flow.request.path.ifBlank { "/" }}"
-        val urlRegex = Regex.escape("${flow.request.host}${flow.request.path}")
+        val authority = if (flow.request.port.isNotBlank()) "${flow.request.host}:${flow.request.port}" else flow.request.host
+        val urlRegex = Regex.escape("$authority${flow.request.path}")
         val rule =
             buildJsonObject {
                 put("request.url", JsonPrimitive(urlRegex))
                 put("request.method", JsonPrimitive("^${Regex.escape(flow.request.method)}$"))
             }
         val headers = flow.response.headers.toMutableMap()
+        val rawRespHeaders = flow.response.allHeaders().toMutableList()
         if (!headers.keys.any { it.equals("Content-Type", ignoreCase = true) }) {
             headers["Content-Type"] = "application/json"
+            rawRespHeaders += dev.kokako.model.HeaderEntry("Content-Type", "application/json")
         }
         val item =
             MockDataItem(
@@ -222,12 +225,14 @@ class DataManager(
                         method = flow.request.method,
                         headers = flow.request.headers,
                         data = flow.request.data,
+                        rawHeaders = flow.request.allHeaders(),
                     ),
                 response =
                     MockResponseSpec(
                         code = if (flow.response.code in 100..599) flow.response.code else 200,
                         headers = headers,
                         data = flow.response.data,
+                        rawHeaders = rawRespHeaders,
                     ),
             )
         return addData(targetGroupId, item)

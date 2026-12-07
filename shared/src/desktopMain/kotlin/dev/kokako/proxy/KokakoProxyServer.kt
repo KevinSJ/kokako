@@ -282,7 +282,9 @@ class KokakoProxyServer(
     ) {
         val method = req.method().name()
         val headers = linkedMapOf<String, String>()
+        val rawHeaders = mutableListOf<dev.kokako.model.HeaderEntry>()
         req.headers().forEach { entry ->
+            rawHeaders += dev.kokako.model.HeaderEntry(entry.key, entry.value)
             headers[entry.key] = entry.value
         }
 
@@ -298,7 +300,7 @@ class KokakoProxyServer(
                 ?.hostAddress
                 ?.removePrefix("::ffff:") ?: "127.0.0.1"
 
-        val flowReq = FlowPipeline.buildFlowRequest(method, fullUrl, headers, decodedBody, contentType)
+        val flowReq = FlowPipeline.buildFlowRequest(method, fullUrl, headers, decodedBody, contentType, rawHeaders)
 
         scope.launch {
             val result = pipeline.process(flowReq, clientAddress = remoteAddr)
@@ -316,14 +318,12 @@ class KokakoProxyServer(
                     Unpooled.wrappedBuffer(result.responseBytes)
                 }
             val nettyResp = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, payloadBuf)
-            resp.headers.forEach { (k, v) ->
-                if (!k.equals("transfer-encoding", ignoreCase = true)) {
-                    nettyResp.headers().set(k, v)
+            resp.allHeaders().forEach { (k, v) ->
+                if (!k.equals("transfer-encoding", ignoreCase = true) && !k.equals("content-length", ignoreCase = true)) {
+                    nettyResp.headers().add(k, v)
                 }
             }
-            if (!nettyResp.headers().contains(HttpHeaderNames.CONTENT_LENGTH) &&
-                resp.code != 204 && resp.code != 304
-            ) {
+            if (resp.code != 204 && resp.code != 304) {
                 nettyResp.headers().set(HttpHeaderNames.CONTENT_LENGTH, payloadBuf.readableBytes())
             }
 

@@ -7,6 +7,7 @@ import dev.kokako.model.ExtensionScript
 import dev.kokako.model.FlowAction
 import dev.kokako.model.FlowRecord
 import dev.kokako.model.FlowSource
+import dev.kokako.model.HeaderEntry
 import dev.kokako.model.NoticeLevel
 import dev.kokako.store.NoticeCenter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -452,9 +453,14 @@ class ExtensionEngine(
         val newUrl = jsReq?.let { ScriptableObject.getProperty(it, "url")?.toString() } ?: original.request.url
         val newMethod = jsReq?.let { ScriptableObject.getProperty(it, "method")?.toString() } ?: original.request.method
         val newReqData = jsReq?.let { ScriptableObject.getProperty(it, "data")?.toString() } ?: original.request.data
-        val newReqHeaders =
-            jsReq?.let { jsMapToStringMap(ScriptableObject.getProperty(it, "headers")) }
-                ?: original.request.headers
+        val (newReqHeaders, newReqRawHeaders) =
+            jsReq?.let {
+                mergeJsHeaders(
+                    originalMap = original.request.headers,
+                    originalRaw = original.request.rawHeaders,
+                    jsRaw = ScriptableObject.getProperty(it, "headers"),
+                )
+            } ?: (original.request.headers to original.request.rawHeaders)
 
         val jsResp = ScriptableObject.getProperty(jsFlow, "response") as? Scriptable
         val newCode =
@@ -462,19 +468,26 @@ class ExtensionEngine(
                 (ScriptableObject.getProperty(it, "code") as? Number)?.toInt()
             } ?: original.response.code
         val newRespData = jsResp?.let { ScriptableObject.getProperty(it, "data")?.toString() } ?: original.response.data
-        val newRespHeaders =
-            jsResp?.let { jsMapToStringMap(ScriptableObject.getProperty(it, "headers")) }
-                ?: original.response.headers
+        val (newRespHeaders, newRespRawHeaders) =
+            jsResp?.let {
+                mergeJsHeaders(
+                    originalMap = original.response.headers,
+                    originalRaw = original.response.rawHeaders,
+                    jsRaw = ScriptableObject.getProperty(it, "headers"),
+                )
+            } ?: (original.response.headers to original.response.rawHeaders)
 
         val reqModified =
             newUrl != original.request.url ||
                 newMethod != original.request.method ||
                 newReqData != original.request.data ||
-                newReqHeaders != original.request.headers
+                newReqHeaders != original.request.headers ||
+                newReqRawHeaders != original.request.allHeaders()
         val respModified =
             newCode != original.response.code ||
                 newRespData != original.response.data ||
-                newRespHeaders != original.response.headers
+                newRespHeaders != original.response.headers ||
+                newRespRawHeaders != original.response.allHeaders()
 
         val nextActions =
             if (reqModified || respModified || killed) {
@@ -498,18 +511,27 @@ class ExtensionEngine(
                 data = newReqData,
                 path = parsedUri?.rawPath?.ifEmpty { "/" } ?: original.request.path,
                 params = parsedUri?.rawQuery.orEmpty(),
+                rawHeaders = newReqRawHeaders,
             )
         val bodyModified = newRespData != original.response.data
         val updatedSize = if (bodyModified) newRespData.encodeToByteArray().size.toLong() else original.response.size
         val updatedResp =
             if (killed) {
-                original.response.copy(code = 0, headers = emptyMap(), data = "", mock = "kill", size = 0L)
+                original.response.copy(
+                    code = 0,
+                    headers = emptyMap(),
+                    data = "",
+                    mock = "kill",
+                    size = 0L,
+                    rawHeaders = emptyList(),
+                )
             } else {
                 original.response.copy(
                     code = newCode,
                     headers = newRespHeaders,
                     data = newRespData,
                     size = updatedSize,
+                    rawHeaders = newRespRawHeaders,
                 )
             }
 
@@ -530,17 +552,58 @@ class ExtensionEngine(
         )
     }
 
-    private fun jsMapToStringMap(raw: Any?): Map<String, String> {
-        val scriptable = raw as? Scriptable ?: return emptyMap()
-        val result = linkedMapOf<String, String>()
+    private fun mergeJsHeaders(
+        originalMap: Map<String, String>,
+        originalRaw: List<HeaderEntry>,
+        jsRaw: Any?,
+    ): Pair<Map<String, String>, List<HeaderEntry>> {
+        val scriptable = jsRaw as? Scriptable ?: return originalMap to originalRaw
+        val newEntriesByKey = linkedMapOf<String, List<String>>()
         for (id in scriptable.ids) {
             val key = id.toString()
             val value = ScriptableObject.getProperty(scriptable, key)
             if (value != null && value != Scriptable.NOT_FOUND) {
-                result[key] = value.toString()
+                val values =
+                    when (value) {
+                        is NativeArray -> {
+                            (0 until value.length.toInt()).mapNotNull { idx ->
+                                val elem = value.get(idx, value)
+                                if (elem == null || elem == Scriptable.NOT_FOUND) null else elem.toString()
+                            }
+                        }
+
+                        else -> {
+                            listOf(value.toString())
+                        }
+                    }
+                if (values.isNotEmpty()) {
+                    newEntriesByKey[key] = values
+                }
             }
         }
-        return result
+
+        val newMap = linkedMapOf<String, String>()
+        newEntriesByKey.forEach { (k, vals) -> newMap[k] = vals.last() }
+
+        val baseRaw =
+            if (originalRaw.isNotEmpty()) {
+                originalRaw.toMutableList()
+            } else {
+                originalMap.entries.map { (k, v) -> HeaderEntry(k, v) }.toMutableList()
+            }
+
+        val newKeysLower = newEntriesByKey.keys.mapTo(hashSetOf()) { it.lowercase() }
+        baseRaw.removeAll { it.name.lowercase() !in newKeysLower }
+
+        for ((key, vals) in newEntriesByKey) {
+            val origEntry = originalMap.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
+            val unchangedSingle = origEntry != null && vals.size == 1 && vals.first() == origEntry.value
+            if (unchangedSingle) continue
+            baseRaw.removeAll { it.name.equals(key, ignoreCase = true) }
+            vals.forEach { v -> baseRaw += HeaderEntry(key, v) }
+        }
+
+        return newMap to baseRaw
     }
 
     private fun jsObjectToJsonObject(raw: Any?): JsonObject {

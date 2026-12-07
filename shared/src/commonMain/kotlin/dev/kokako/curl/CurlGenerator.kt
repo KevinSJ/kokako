@@ -11,7 +11,7 @@ object CurlGenerator {
     fun generate(flow: FlowRecord): String =
         buildString {
             append("curl -X ${shellQuote(flow.request.method)} ${shellQuote(flow.request.url)}")
-            flow.request.headers.forEach { (k, v) ->
+            flow.request.allHeaders().forEach { (k, v) ->
                 if (k.lowercase() !in skipHeaders) {
                     append(" \\\n  -H ${shellQuote("$k: $v")}")
                 }

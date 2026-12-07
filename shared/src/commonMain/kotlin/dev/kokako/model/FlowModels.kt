@@ -71,6 +71,20 @@ data class FlowAction(
 )
 
 @Serializable
+data class HeaderEntry(
+    val name: String,
+    val value: String,
+)
+
+fun List<HeaderEntry>.toHeaderMap(): Map<String, String> {
+    val map = LinkedHashMap<String, String>(size)
+    for (entry in this) {
+        map[entry.name] = entry.value
+    }
+    return map
+}
+
+@Serializable
 data class FlowRequest(
     val url: String,
     val scheme: String = "http",
@@ -86,7 +100,15 @@ data class FlowRequest(
     val jsonData: JsonElement? = null,
     val isBinary: Boolean = false,
     val rawBase64: String? = null,
-)
+    val rawHeaders: List<HeaderEntry> = emptyList(),
+) {
+    fun allHeaders(): List<HeaderEntry> =
+        if (rawHeaders.isNotEmpty()) {
+            rawHeaders
+        } else {
+            headers.entries.map { (k, v) -> HeaderEntry(k, v) }
+        }
+}
 
 @Serializable
 data class FlowResponse(
@@ -100,7 +122,15 @@ data class FlowResponse(
     val isBinary: Boolean = false,
     val rawBase64: String? = null,
     val size: Long = 0L,
-)
+    val rawHeaders: List<HeaderEntry> = emptyList(),
+) {
+    fun allHeaders(): List<HeaderEntry> =
+        if (rawHeaders.isNotEmpty()) {
+            rawHeaders
+        } else {
+            headers.entries.map { (k, v) -> HeaderEntry(k, v) }
+        }
+}
 
 @Serializable
 data class FlowRecord(

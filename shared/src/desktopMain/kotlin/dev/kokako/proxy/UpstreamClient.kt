@@ -3,6 +3,7 @@ package dev.kokako.proxy
 import dev.kokako.encoding.ContentCodec
 import dev.kokako.model.FlowRequest
 import dev.kokako.model.FlowResponse
+import dev.kokako.model.HeaderEntry
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -45,7 +46,7 @@ class UpstreamClient {
         val client = if (verifySsl) strictClient else insecureClient
         val builder = Request.Builder().url(request.url)
 
-        request.headers.forEach { (k, v) ->
+        request.allHeaders().forEach { (k, v) ->
             val lower = k.lowercase()
             if (lower !in skipRequestHeaders && lower !in extraSkipHeaders) {
                 runCatching { builder.addHeader(k, v) }
@@ -90,19 +91,26 @@ class UpstreamClient {
                 val isText = ContentCodec.isProbablyText(contentType, decompressed)
 
                 val outHeaders = linkedMapOf<String, String>()
+                val outRawHeaders = mutableListOf<HeaderEntry>()
                 if (injectResponseHeaders) {
                     outHeaders["lyrebird"] = "proxy"
+                    outRawHeaders += HeaderEntry("lyrebird", "proxy")
                 }
                 for (i in 0 until resp.headers.size) {
                     val name = resp.headers.name(i)
+                    val value = resp.headers.value(i)
                     val lower = name.lowercase()
                     if (lower in skipResponseHeaders) continue
                     if (lower == "content-encoding" && encoding != null) continue
                     if (lower == "content-length" && encoding != null) continue
-                    outHeaders[name] = resp.headers.value(i)
+                    outRawHeaders += HeaderEntry(name, value)
+                    outHeaders[name] = value
                 }
                 if (resp.code != 204 && resp.code != 304) {
-                    outHeaders["Content-Length"] = decompressed.size.toString()
+                    val len = decompressed.size.toString()
+                    outHeaders["Content-Length"] = len
+                    outRawHeaders.removeAll { it.name.equals("Content-Length", ignoreCase = true) }
+                    outRawHeaders += HeaderEntry("Content-Length", len)
                 }
 
                 val textData = if (isText) decompressed.toString(Charsets.UTF_8) else "[Binary payload: ${decompressed.size} bytes]"
@@ -120,6 +128,7 @@ class UpstreamClient {
                             isBinary = !isText,
                             rawBase64 = base64,
                             size = decompressed.size.toLong(),
+                            rawHeaders = outRawHeaders,
                         ),
                     rawBytes = decompressed,
                 )
@@ -135,6 +144,7 @@ class UpstreamClient {
             if (injectResponseHeaders) {
                 errHeaders["lyrebird"] = "proxy-error"
             }
+            val errRawHeaders = errHeaders.entries.map { (k, v) -> HeaderEntry(k, v) }
             UpstreamResult(
                 response =
                     FlowResponse(
@@ -145,6 +155,7 @@ class UpstreamClient {
                         data = errJson,
                         mock = "proxy",
                         size = errBytes.size.toLong(),
+                        rawHeaders = errRawHeaders,
                     ),
                 rawBytes = errBytes,
             )

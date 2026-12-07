@@ -26,9 +26,10 @@ class TempMockStore {
     fun addFromFlow(flow: FlowRecord): TempMockItem {
         val id = "temp-${UUID.randomUUID()}"
         val pathName = flow.request.path.ifBlank { "/" }
+        val authority = if (flow.request.port.isNotBlank()) "${flow.request.host}:${flow.request.port}" else flow.request.host
         val rule: JsonObject =
             buildJsonObject {
-                put("request.url", JsonPrimitive(Regex.escape(flow.request.host + pathName)))
+                put("request.url", JsonPrimitive(Regex.escape(authority + pathName)))
                 put("request.method", JsonPrimitive("^${Regex.escape(flow.request.method)}$"))
             }
         val item =
@@ -47,12 +48,17 @@ class TempMockStore {
                                 method = flow.request.method,
                                 headers = flow.request.headers,
                                 data = flow.request.data,
+                                rawHeaders = flow.request.allHeaders(),
                             ),
                         response =
                             MockResponseSpec(
                                 code = if (flow.response.code in 100..599) flow.response.code else 200,
                                 headers = flow.response.headers.ifEmpty { mapOf("Content-Type" to "application/json") },
                                 data = flow.response.data,
+                                rawHeaders =
+                                    flow.response.allHeaders().ifEmpty {
+                                        listOf(dev.kokako.model.HeaderEntry("Content-Type", "application/json"))
+                                    },
                             ),
                     ),
             )

@@ -625,7 +625,7 @@ private fun FlowDetailPane(
                                 )
                                 appendLine("URL: ${flow.request.url}")
                                 appendLine()
-                                flow.request.headers.forEach { (k, v) -> appendLine("$k: $v") }
+                                flow.request.allHeaders().forEach { (k, v) -> appendLine("$k: $v") }
                             }
                         SyntaxCodeViewer(
                             text = formatted,
@@ -664,7 +664,7 @@ private fun FlowDetailPane(
                                 appendLine("HTTP ${flow.response.code} ${flow.response.reason}")
                                 appendLine("Source: ${flow.source.label}")
                                 appendLine()
-                                flow.response.headers.forEach { (k, v) -> appendLine("$k: $v") }
+                                flow.response.allHeaders().forEach { (k, v) -> appendLine("$k: $v") }
                             }
                         SyntaxCodeViewer(
                             text = formatted,
