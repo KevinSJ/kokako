@@ -69,12 +69,15 @@ import dev.kokako.ui.components.CompactSearchField
 import dev.kokako.ui.components.EmptyStatePanel
 import dev.kokako.ui.components.FlowSourceBadge
 import dev.kokako.ui.components.HorizontalSplitPane
+import dev.kokako.ui.components.ImagePreviewPanel
 import dev.kokako.ui.components.JsonDiffViewer
 import dev.kokako.ui.components.MethodBadge
 import dev.kokako.ui.components.SourcePill
 import dev.kokako.ui.components.StatusCodeBadge
 import dev.kokako.ui.components.SyntaxCodeViewer
+import dev.kokako.ui.components.detectCodeLanguage
 import dev.kokako.ui.components.formatBytes
+import dev.kokako.ui.components.isPreviewableImagePayload
 import dev.kokako.ui.state.InspectorDetailTab
 import dev.kokako.ui.state.KokakoActions
 import dev.kokako.ui.state.KokakoUiState
@@ -525,8 +528,32 @@ private fun FlowDetailPane(
 
             Spacer(Modifier.height(8.dp))
 
-            // JSONPath Extractor Bar for Body Tabs
-            if (activeTab == InspectorDetailTab.RESP_BODY || activeTab == InspectorDetailTab.REQ_BODY) {
+            val reqContentType =
+                remember(flow.request.headers) {
+                    flow.request.headers.entries
+                        .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                        ?.value
+                }
+            val respContentType =
+                remember(flow.response.headers) {
+                    flow.response.headers.entries
+                        .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                        ?.value
+                }
+            val reqIsImage =
+                remember(reqContentType, flow.request.isBinary, flow.request.rawBase64) {
+                    isPreviewableImagePayload(reqContentType, flow.request.isBinary, flow.request.rawBase64)
+                }
+            val respIsImage =
+                remember(respContentType, flow.response.isBinary, flow.response.rawBase64) {
+                    isPreviewableImagePayload(respContentType, flow.response.isBinary, flow.response.rawBase64)
+                }
+
+            // JSONPath Extractor Bar for non-image Body Tabs
+            val showJsonPathBar =
+                (activeTab == InspectorDetailTab.RESP_BODY && !respIsImage) ||
+                    (activeTab == InspectorDetailTab.REQ_BODY && !reqIsImage)
+            if (showJsonPathBar) {
                 val targetJsonText = if (activeTab == InspectorDetailTab.RESP_BODY) flow.response.data else flow.request.data
                 val jsonPathMatches =
                     remember(jsonPathQuery, targetJsonText) {
@@ -609,14 +636,26 @@ private fun FlowDetailPane(
                     }
 
                     InspectorDetailTab.REQ_BODY -> {
-                        val content = flow.request.data.ifBlank { "(empty request body)" }
-                        val lang =
-                            if (content.trimStart().startsWith("{") || content.trimStart().startsWith("[")) {
-                                CodeLanguage.JSON
-                            } else {
-                                CodeLanguage.PLAIN
-                            }
-                        SyntaxCodeViewer(text = content, language = lang, onCopy = { actions.copyToClipboard(it) })
+                        val reqBase64 = flow.request.rawBase64
+                        if (reqIsImage && !reqBase64.isNullOrBlank()) {
+                            ImagePreviewPanel(
+                                base64 = reqBase64,
+                                contentType = reqContentType,
+                                onCopyBase64 = { actions.copyToClipboard(it, "Copied image Base64") },
+                            )
+                        } else {
+                            val content = flow.request.data.ifBlank { "(empty request body)" }
+                            val lang =
+                                remember(reqContentType, content, flow.request.url) {
+                                    detectCodeLanguage(reqContentType, content, flow.request.url)
+                                }
+                            SyntaxCodeViewer(
+                                text = content,
+                                language = lang,
+                                allowLanguageSwitch = true,
+                                onCopy = { actions.copyToClipboard(it) },
+                            )
+                        }
                     }
 
                     InspectorDetailTab.RESP_HEADERS -> {
@@ -636,14 +675,26 @@ private fun FlowDetailPane(
                     }
 
                     InspectorDetailTab.RESP_BODY -> {
-                        val content = flow.response.data.ifBlank { "(empty response body)" }
-                        val lang =
-                            if (content.trimStart().startsWith("{") || content.trimStart().startsWith("[")) {
-                                CodeLanguage.JSON
-                            } else {
-                                CodeLanguage.PLAIN
-                            }
-                        SyntaxCodeViewer(text = content, language = lang, onCopy = { actions.copyToClipboard(it) })
+                        val respBase64 = flow.response.rawBase64
+                        if (respIsImage && !respBase64.isNullOrBlank()) {
+                            ImagePreviewPanel(
+                                base64 = respBase64,
+                                contentType = respContentType,
+                                onCopyBase64 = { actions.copyToClipboard(it, "Copied image Base64") },
+                            )
+                        } else {
+                            val content = flow.response.data.ifBlank { "(empty response body)" }
+                            val lang =
+                                remember(respContentType, content, flow.request.url) {
+                                    detectCodeLanguage(respContentType, content, flow.request.url)
+                                }
+                            SyntaxCodeViewer(
+                                text = content,
+                                language = lang,
+                                allowLanguageSwitch = true,
+                                onCopy = { actions.copyToClipboard(it) },
+                            )
+                        }
                     }
 
                     InspectorDetailTab.DIFF -> {

@@ -183,6 +183,18 @@ interface KokakoActions {
 
     fun setCloseToTray(closeToTray: Boolean)
 
+    fun setInjectResponseHeaders(enabled: Boolean)
+
+    fun setFontSizeSp(sizeSp: Int)
+
+    fun setUiZoomPercent(percent: Int)
+
+    fun zoomIn()
+
+    fun zoomOut()
+
+    fun resetZoom()
+
     fun selectIp(ip: String)
 
     fun restartServers(

@@ -92,11 +92,59 @@ class ShortcutDispatcher(
         if (!state.config.keyboardShortcutsEnabled) return false
         if (ComposeKeyMapper.isModifierOnlyKey(key)) return false
 
-        val binding = ComposeKeyMapper.fromKeyAndModifiers(key, ctrl, meta, alt, shift) ?: return false
-        val matched =
-            ShortcutCatalog.matchAction(binding, ShortcutCatalog.resolveAll(state.config.keyboardShortcuts, isMacOs)) ?: return false
+        val resolved = ShortcutCatalog.resolveAll(state.config.keyboardShortcuts, isMacOs)
+        val binding = ComposeKeyMapper.fromKeyAndModifiers(key, ctrl, meta, alt, shift)
+        val exactMatch = binding?.let { ShortcutCatalog.matchAction(it, resolved) }
+        val matched = exactMatch ?: matchZoomAlias(key, ctrl, meta, alt, shift, resolved) ?: return false
         dispatch(matched, TriggerSource.KEY_EVENT)
         return true
+    }
+
+    /**
+     * Chrome-style zoom aliases: when [ShortcutAction.ZOOM_IN] is bound to `Primary+=`,
+     * also accept `Primary+Shift+=` (`+` on US keyboards), `Primary+Plus`, `Primary+NumPadAdd`,
+     * and `Primary+NumPadEquals`; similarly accept `Primary+NumPadSubtract` for [ShortcutAction.ZOOM_OUT].
+     */
+    private fun matchZoomAlias(
+        key: Key,
+        ctrl: Boolean,
+        meta: Boolean,
+        alt: Boolean,
+        shift: Boolean,
+        resolved: Map<ShortcutAction, ShortcutBinding>,
+    ): ShortcutAction? {
+        val zoomInBinding = resolved[ShortcutAction.ZOOM_IN]
+        if (
+            zoomInBinding != null &&
+            zoomInBinding.isBound &&
+            zoomInBinding.key == "EQUALS" &&
+            zoomInBinding.ctrl == ctrl &&
+            zoomInBinding.meta == meta &&
+            zoomInBinding.alt == alt
+        ) {
+            val isZoomInAlias =
+                (key == Key.Equals && shift) ||
+                    key == Key.Plus ||
+                    key == Key.NumPadAdd ||
+                    key == Key.NumPadEquals
+            if (isZoomInAlias) return ShortcutAction.ZOOM_IN
+        }
+
+        val zoomOutBinding = resolved[ShortcutAction.ZOOM_OUT]
+        if (
+            zoomOutBinding != null &&
+            zoomOutBinding.isBound &&
+            zoomOutBinding.key == "MINUS" &&
+            zoomOutBinding.ctrl == ctrl &&
+            zoomOutBinding.meta == meta &&
+            zoomOutBinding.alt == alt &&
+            !shift &&
+            key == Key.NumPadSubtract
+        ) {
+            return ShortcutAction.ZOOM_OUT
+        }
+
+        return null
     }
 
     private fun dispatch(

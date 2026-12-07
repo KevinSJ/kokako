@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -14,10 +15,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -73,285 +74,311 @@ fun WelcomeScreen(
         "curl -x http://127.0.0.1:${status.proxyPort} \\\n" +
             "  --cacert ~/.kokako/ca/kokako-ca.crt https://httpbin.org/get"
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(c.background),
-        contentAlignment = Alignment.TopCenter,
     ) {
+        val viewportHeight = maxHeight
+        val isWide = maxWidth >= 1200.dp
+        val isTall = maxHeight >= 860.dp
+        val hPad = if (isWide) 24.dp else 18.dp
+        val vPad = if (isTall) 16.dp else 10.dp
+        val sectionGap = if (isTall) 14.dp else 9.dp
+
         Column(
             modifier =
                 Modifier
-                    .widthIn(max = 1080.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
         ) {
-            // 1. Hero Banner Card
             Column(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(c.surface)
-                        .border(1.dp, c.border, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+                        .heightIn(min = viewportHeight)
+                        .padding(horizontal = hPad, vertical = vPad),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(sectionGap),
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    // 1. Hero Banner Card
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.surface)
+                                .border(1.dp, c.border, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        if (appIcon != null) {
-                            Image(
-                                bitmap = appIcon,
-                                contentDescription = "Kokako",
-                                modifier = Modifier.size(50.dp).clip(RoundedCornerShape(12.dp)),
-                            )
-                        } else {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(50.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(c.primary),
-                                contentAlignment = Alignment.Center,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                Text("K", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                                if (appIcon != null) {
+                                    Image(
+                                        bitmap = appIcon,
+                                        contentDescription = "Kokako",
+                                        modifier = Modifier.size(50.dp).clip(RoundedCornerShape(12.dp)),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(50.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(c.primary),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("K", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "Welcome to Kokako",
+                                            color = c.textPrimary,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        SourcePill("v${status.version}", c.primarySoft, c.primary)
+                                    }
+                                    Text(
+                                        text = "Cross-platform HTTP/HTTPS proxy, direct-connect mock workbench & mobile testing studio.",
+                                        color = c.textSecondary,
+                                        fontSize = 12.5.sp,
+                                    )
+                                }
                             }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = "Welcome to Kokako",
-                                    color = c.textPrimary,
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                SourcePill("v${status.version}", c.primarySoft, c.primary)
+                                CompactActionButton("Open Inspector", Icons.Rounded.Radar, active = true) {
+                                    actions.selectSection(NavSection.INSPECTOR)
+                                }
+                                CompactActionButton("Mobile QR & CA", Icons.Rounded.QrCode2) {
+                                    actions.setShowQrModal(true)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(start = 4.dp),
+                                ) {
+                                    Text("Show on startup", color = c.textMuted, fontSize = 11.5.sp)
+                                    Switch(
+                                        checked = state.config.showWelcomeOnStartup,
+                                        onCheckedChange = { actions.setShowWelcomeOnStartup(it) },
+                                    )
+                                }
                             }
-                            Text(
-                                text = "Cross-platform HTTP/HTTPS proxy, direct-connect mock workbench & mobile testing studio.",
-                                color = c.textSecondary,
-                                fontSize = 12.5.sp,
-                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SourcePill("Proxy :${status.proxyPort}", c.proxyBg, c.proxyFg)
+                            SourcePill("API & Direct Mock :${status.mockPort}", c.mockBg, c.mockFg)
+                            SourcePill("LAN ${status.ip}", c.surfaceElevated, c.accentCyan)
                         }
                     }
+
+                    // 2. Two Ways to Connect Traffic
+                    Text(
+                        text = "Two Ways to Connect Traffic",
+                        color = c.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
 
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        CompactActionButton("Open Inspector", Icons.Rounded.Radar, active = true) {
-                            actions.selectSection(NavSection.INSPECTOR)
-                        }
-                        CompactActionButton("Mobile QR & CA", Icons.Rounded.QrCode2) {
-                            actions.setShowQrModal(true)
-                        }
+                        ConnectionMethodCard(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            badge = "NO SYSTEM PROXY",
+                            badgeBg = c.mockBg,
+                            badgeFg = c.mockFg,
+                            icon = Icons.AutoMirrored.Rounded.AltRoute,
+                            title = "Direct-Connect Routing",
+                            description =
+                                "Route app traffic straight to :${status.mockPort} via URL path (/mock/https://...) or " +
+                                    "${state.config.proxyHeaders.host} / ${state.config.proxyHeaders.scheme} headers — no system or device proxy required.",
+                            snippet = directUrlExample,
+                            primaryLabel = "Copy Direct cURL",
+                            primaryIcon = Icons.Rounded.ContentCopy,
+                            onPrimary = { actions.copyToClipboard(directUrlExample, "Copied Direct-Connect cURL") },
+                            secondaryLabel = "Routing Settings",
+                            onSecondary = {
+                                actions.selectSection(NavSection.SETTINGS)
+                                actions.selectSettingsCategory(SettingsCategory.PROXY)
+                            },
+                        )
+
+                        ConnectionMethodCard(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            badge = "ZERO-DEPENDENCY MITM",
+                            badgeBg = c.proxyBg,
+                            badgeFg = c.proxyFg,
+                            icon = Icons.Rounded.Security,
+                            title = "HTTP/HTTPS MITM Proxy",
+                            description =
+                                "Point Chrome, mobile devices, or CLI tools to ${status.ip}:${status.proxyPort} and " +
+                                    "trust the embedded Root CA at http://mitm.it or http://kokako.ca.",
+                            snippet = proxyExample,
+                            primaryLabel = "Copy Proxy cURL",
+                            primaryIcon = Icons.Rounded.ContentCopy,
+                            onPrimary = { actions.copyToClipboard(proxyExample, "Copied MITM Proxy cURL") },
+                            secondaryLabel = "Open CA & QR",
+                            onSecondary = { actions.setShowQrModal(true) },
+                        )
+                    }
+
+                    // 3. Core Functionalities Grid
+                    Text(
+                        text = "Core Capabilities",
+                        color = c.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(start = 4.dp),
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text("Show on startup", color = c.textMuted, fontSize = 11.5.sp)
-                            Switch(
-                                checked = state.config.showWelcomeOnStartup,
-                                onCheckedChange = { actions.setShowWelcomeOnStartup(it) },
+                            CapabilityCard(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                icon = Icons.Rounded.Radar,
+                                tint = c.primary,
+                                title = "Inspector, Diff & HAR Export",
+                                description =
+                                    "Inspect live HTTP/HTTPS flows, query payloads with JSONPath, compare Mock vs Real Upstream " +
+                                        "in Diff Mode, replay requests, and export HAR 1.2.",
+                                onClick = { actions.selectSection(NavSection.INSPECTOR) },
+                            )
+                            CapabilityCard(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                icon = Icons.Rounded.AccountTree,
+                                tint = c.mockFg,
+                                title = "Mock Data Manager",
+                                description =
+                                    "Organize .lyrebird_prop groups with 3-level super_id inheritance, v1/v2 match rules, " +
+                                        "{{uuid}}/{{now}} templates, Record Mode, and .lb snapshots.",
+                                onClick = { actions.selectSection(NavSection.DATA_MANAGER) },
+                            )
+                            CapabilityCard(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                icon = Icons.Rounded.Code,
+                                tint = c.accentCyan,
+                                title = "JS Extensions & Checkers",
+                                description =
+                                    "Hot-reload JavaScript hooks (onRequest, onResponse, killFlow, issue) to modify traffic " +
+                                        "inline and raise alerts in Notice Center.",
+                                onClick = { actions.selectSection(NavSection.EXTENSIONS) },
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CapabilityCard(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                icon = Icons.Rounded.Block,
+                                tint = c.warning,
+                                title = "Host Exclusion (TCP Passthrough)",
+                                description =
+                                    "Bypass TLS MITM, recording, and mocking for certificate-pinned or noisy hosts using " +
+                                        "wildcards (*.apple.com), host:port, or regex: rules.",
+                                onClick = {
+                                    actions.selectSection(NavSection.SETTINGS)
+                                    actions.selectSettingsCategory(SettingsCategory.EXCLUSIONS)
+                                },
+                            )
+                            CapabilityCard(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                icon = Icons.Rounded.Extension,
+                                tint = c.primary,
+                                title = "Chrome Companion & Headers",
+                                description =
+                                    "Create mocks and modify Request/Response headers directly inside Chrome over Native " +
+                                        "Messaging (dev.kokako.native_host) or JSON-RPC 2.0.",
+                                onClick = {
+                                    actions.selectSection(NavSection.SETTINGS)
+                                    actions.selectSettingsCategory(SettingsCategory.BROWSER_EXTENSION)
+                                },
+                            )
+                            CapabilityCard(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                icon = Icons.Rounded.Timeline,
+                                tint = c.proxyFg,
+                                title = "Events, Coverage & Throttling",
+                                description =
+                                    "Query persisted SQLite EventBus logs, measure API endpoint coverage, and simulate 2G–4G " +
+                                        "network bandwidth directly from the command bar.",
+                                onClick = { actions.selectSection(NavSection.EVENTS) },
                             )
                         }
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SourcePill("Proxy :${status.proxyPort}", c.proxyBg, c.proxyFg)
-                    SourcePill("API & Direct Mock :${status.mockPort}", c.mockBg, c.mockFg)
-                    SourcePill("LAN ${status.ip}", c.surfaceElevated, c.accentCyan)
-                }
-            }
-
-            // 2. Two Ways to Connect Traffic
-            Text(
-                text = "Two Ways to Connect Traffic",
-                color = c.textPrimary,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                ConnectionMethodCard(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    badge = "NO SYSTEM PROXY",
-                    badgeBg = c.mockBg,
-                    badgeFg = c.mockFg,
-                    icon = Icons.AutoMirrored.Rounded.AltRoute,
-                    title = "Direct-Connect Routing",
-                    description =
-                        "Route app traffic straight to :${status.mockPort} via URL path (/mock/https://...) or " +
-                            "${state.config.proxyHeaders.host} / ${state.config.proxyHeaders.scheme} headers — no system or device proxy required.",
-                    snippet = directUrlExample,
-                    primaryLabel = "Copy Direct cURL",
-                    primaryIcon = Icons.Rounded.ContentCopy,
-                    onPrimary = { actions.copyToClipboard(directUrlExample, "Copied Direct-Connect cURL") },
-                    secondaryLabel = "Routing Settings",
-                    onSecondary = {
-                        actions.selectSection(NavSection.SETTINGS)
-                        actions.selectSettingsCategory(SettingsCategory.PROXY)
-                    },
-                )
-
-                ConnectionMethodCard(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    badge = "ZERO-DEPENDENCY MITM",
-                    badgeBg = c.proxyBg,
-                    badgeFg = c.proxyFg,
-                    icon = Icons.Rounded.Security,
-                    title = "HTTP/HTTPS MITM Proxy",
-                    description =
-                        "Point Chrome, mobile devices, or CLI tools to ${status.ip}:${status.proxyPort} and " +
-                            "trust the embedded Root CA at http://mitm.it or http://kokako.ca.",
-                    snippet = proxyExample,
-                    primaryLabel = "Copy Proxy cURL",
-                    primaryIcon = Icons.Rounded.ContentCopy,
-                    onPrimary = { actions.copyToClipboard(proxyExample, "Copied MITM Proxy cURL") },
-                    secondaryLabel = "Open CA & QR",
-                    onSecondary = { actions.setShowQrModal(true) },
-                )
-            }
-
-            // 3. Core Functionalities Grid
-            Text(
-                text = "Core Capabilities",
-                color = c.textPrimary,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 4. Compact Keyboard Shortcuts Bar
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CapabilityCard(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        icon = Icons.Rounded.Radar,
-                        tint = c.primary,
-                        title = "Inspector, Diff & HAR Export",
-                        description =
-                            "Inspect live HTTP/HTTPS flows, query payloads with JSONPath, compare Mock vs Real Upstream " +
-                                "in Diff Mode, replay requests, and export HAR 1.2.",
-                        onClick = { actions.selectSection(NavSection.INSPECTOR) },
-                    )
-                    CapabilityCard(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        icon = Icons.Rounded.AccountTree,
-                        tint = c.mockFg,
-                        title = "Mock Data Manager",
-                        description =
-                            "Organize .lyrebird_prop groups with 3-level super_id inheritance, v1/v2 match rules, " +
-                                "{{uuid}}/{{now}} templates, Record Mode, and .lb snapshots.",
-                        onClick = { actions.selectSection(NavSection.DATA_MANAGER) },
-                    )
-                    CapabilityCard(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        icon = Icons.Rounded.Code,
-                        tint = c.accentCyan,
-                        title = "JS Extensions & Checkers",
-                        description =
-                            "Hot-reload JavaScript hooks (onRequest, onResponse, killFlow, issue) to modify traffic " +
-                                "inline and raise alerts in Notice Center.",
-                        onClick = { actions.selectSection(NavSection.EXTENSIONS) },
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CapabilityCard(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        icon = Icons.Rounded.Block,
-                        tint = c.warning,
-                        title = "Host Exclusion (TCP Passthrough)",
-                        description =
-                            "Bypass TLS MITM, recording, and mocking for certificate-pinned or noisy hosts using " +
-                                "wildcards (*.apple.com), host:port, or regex: rules.",
-                        onClick = {
-                            actions.selectSection(NavSection.SETTINGS)
-                            actions.selectSettingsCategory(SettingsCategory.EXCLUSIONS)
-                        },
-                    )
-                    CapabilityCard(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        icon = Icons.Rounded.Extension,
-                        tint = c.primary,
-                        title = "Chrome Companion & Headers",
-                        description =
-                            "Create mocks and modify Request/Response headers directly inside Chrome over Native " +
-                                "Messaging (dev.kokako.native_host) or JSON-RPC 2.0.",
-                        onClick = {
-                            actions.selectSection(NavSection.SETTINGS)
-                            actions.selectSettingsCategory(SettingsCategory.BROWSER_EXTENSION)
-                        },
-                    )
-                    CapabilityCard(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        icon = Icons.Rounded.Timeline,
-                        tint = c.proxyFg,
-                        title = "Events, Coverage & Throttling",
-                        description =
-                            "Query persisted SQLite EventBus logs, measure API endpoint coverage, and simulate 2G–4G " +
-                                "network bandwidth directly from the command bar.",
-                        onClick = { actions.selectSection(NavSection.EVENTS) },
-                    )
-                }
-            }
-
-            // 4. Compact Keyboard Shortcuts Bar
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(c.surface)
-                        .border(1.dp, c.border, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Shortcuts", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_SIDEBAR), "Sidebar")
-                ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_THEME), "Theme")
-                ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_RECORD_MODE), "Record")
-                ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_DIFF_MODE), "Diff")
-                ShortcutHint(state.shortcutLabel(ShortcutAction.EXPORT_HAR), "Export HAR")
-                ShortcutHint(state.shortcutLabel(ShortcutAction.CLEAR_FLOWS), "Clear Flows")
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "Customize…",
-                    color = c.primary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
                     modifier =
                         Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable {
-                                actions.selectSection(NavSection.SETTINGS)
-                                actions.selectSettingsCategory(SettingsCategory.SHORTCUTS)
-                            }.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                            .fillMaxWidth()
+                            .padding(top = sectionGap)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.surface)
+                            .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Shortcuts",
+                        color = c.textMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_SIDEBAR), "Sidebar")
+                    ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_THEME), "Theme")
+                    ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_RECORD_MODE), "Record")
+                    ShortcutHint(state.shortcutLabel(ShortcutAction.TOGGLE_DIFF_MODE), "Diff")
+                    ShortcutHint(state.shortcutLabel(ShortcutAction.ZOOM_IN), "Zoom")
+                    ShortcutHint(state.shortcutLabel(ShortcutAction.EXPORT_HAR), "Export HAR")
+                    ShortcutHint(state.shortcutLabel(ShortcutAction.CLEAR_FLOWS), "Clear")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "Customize…",
+                        color = c.primary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    actions.selectSection(NavSection.SETTINGS)
+                                    actions.selectSettingsCategory(SettingsCategory.SHORTCUTS)
+                                }.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
     }

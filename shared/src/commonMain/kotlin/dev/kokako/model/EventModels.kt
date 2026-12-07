@@ -126,7 +126,10 @@ data class KokakoConfig(
     val strictAndMatching: Boolean = true,
     val enableTemplateRendering: Boolean = true,
     val verifyUpstreamSsl: Boolean = false,
+    val injectResponseHeaders: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val fontSizeSp: Int = 12,
+    val uiZoomPercent: Int = 100,
     val compactNavigationRail: Boolean = false,
     val showWelcomeOnStartup: Boolean = true,
     val showSystemTray: Boolean = true,
@@ -189,6 +192,6 @@ data class StatusSnapshot(
 
 object KokakoBuildInfo {
     const val APP_NAME = "Kokako"
-    const val VERSION = "0.3.0"
-    const val TAG = "v0.3"
+    const val VERSION = "0.4.0"
+    const val TAG = "v0.4"
 }

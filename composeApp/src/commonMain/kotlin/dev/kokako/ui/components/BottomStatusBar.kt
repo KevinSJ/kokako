@@ -103,6 +103,25 @@ fun BottomStatusBar(
 
         Spacer(Modifier.weight(1f))
 
+        if (state.config.uiZoomPercent != 100) {
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(c.primarySoft)
+                        .clickable { actions.resetZoom() }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = "Zoom ${state.config.uiZoomPercent}%",
+                    color = c.primary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+
         // LAN IP selector
         Box {
             Row(

@@ -115,8 +115,8 @@ compose.desktop {
             }
 
             linux {
-                packageVersion = "0.3.0"
-                debPackageVersion = "0.3.0"
+                packageVersion = "0.4.0"
+                debPackageVersion = "0.4.0"
                 menuGroup = "Development"
                 shortcut = true
                 iconFile.set(rootProject.file("packaging/icons/kokako.png"))

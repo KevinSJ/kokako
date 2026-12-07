@@ -27,8 +27,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -50,6 +54,7 @@ import dev.kokako.filter.HostExclusionMatcher
 import dev.kokako.model.HeaderOperation
 import dev.kokako.model.HeaderRule
 import dev.kokako.model.HeaderTarget
+import dev.kokako.model.ShortcutAction
 import dev.kokako.model.ThemeMode
 import dev.kokako.ui.components.CodeLanguage
 import dev.kokako.ui.components.CompactActionButton
@@ -261,6 +266,16 @@ private fun ProxySettingsPane(
                 }
             }
         }
+
+        SettingToggleRow(
+            title = "Inject Response Headers (lyrebird, isMocked & response rules)",
+            subtitle =
+                "Add diagnostic headers (lyrebird, isMocked) and response header rules to responses. " +
+                    "Toggle off if extra response headers interfere with strict endpoints (e.g. ping / health checks).",
+            checked = state.config.injectResponseHeaders,
+        ) { enabled ->
+            actions.setInjectResponseHeaders(enabled)
+        }
     }
 }
 
@@ -442,6 +457,16 @@ private fun BrowserAndHeadersSettingsPane(
             color = c.textSecondary,
             fontSize = 12.sp,
         )
+
+        SettingToggleRow(
+            title = "Inject Response Headers (lyrebird, isMocked & RESPONSE rules)",
+            subtitle =
+                "Disable to stop Kokako from injecting diagnostic or rule-based response headers " +
+                    "(useful for strict ping/health endpoints).",
+            checked = state.config.injectResponseHeaders,
+        ) { enabled ->
+            actions.setInjectResponseHeaders(enabled)
+        }
 
         // Chrome Native Messaging & RPC Card
         Column(
@@ -721,7 +746,11 @@ private fun AppearanceSettingsPane(
     actions: KokakoActions,
 ) {
     val c = KokakoTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val fontPresets = listOf(10, 11, 12, 13, 14, 16, 18)
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text("Appearance & Desktop Integration", color = c.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ThemeMode.entries.forEach { mode ->
@@ -731,6 +760,108 @@ private fun AppearanceSettingsPane(
                 }
             }
         }
+
+        // Font Size Control Card
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Font Size", color = c.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Scale UI and code viewer typography independently of interface zoom (10sp – 20sp).",
+                        color = c.textSecondary,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CompactIconButton(
+                        icon = Icons.Rounded.Remove,
+                        tooltip = "Decrease font size",
+                        enabled = state.config.fontSizeSp > 10,
+                    ) {
+                        actions.setFontSizeSp(state.config.fontSizeSp - 1)
+                    }
+                    SourcePill("${state.config.fontSizeSp} sp", c.primarySoft, c.primary)
+                    CompactIconButton(
+                        icon = Icons.Rounded.Add,
+                        tooltip = "Increase font size",
+                        enabled = state.config.fontSizeSp < 20,
+                    ) {
+                        actions.setFontSizeSp(state.config.fontSizeSp + 1)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                fontPresets.forEach { preset ->
+                    val sel = state.config.fontSizeSp == preset
+                    val label = if (preset == 12) "12sp (Default)" else "${preset}sp"
+                    CompactActionButton(label, active = sel) {
+                        actions.setFontSizeSp(preset)
+                    }
+                }
+            }
+        }
+
+        // Interface Zoom Control Card
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Interface Zoom", color = c.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Zoom the entire workspace like Chrome (${state.shortcutLabel(ShortcutAction.ZOOM_IN)} in, " +
+                        "${state.shortcutLabel(ShortcutAction.ZOOM_OUT)} out, " +
+                        "${state.shortcutLabel(ShortcutAction.ZOOM_RESET)} reset).",
+                    color = c.textSecondary,
+                    fontSize = 11.5.sp,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                CompactIconButton(
+                    icon = Icons.Rounded.ZoomOut,
+                    tooltip = "Zoom Out (${state.shortcutLabel(ShortcutAction.ZOOM_OUT)})",
+                    enabled = state.config.uiZoomPercent > 70,
+                ) {
+                    actions.zoomOut()
+                }
+                SourcePill("${state.config.uiZoomPercent}%", c.primarySoft, c.primary)
+                CompactIconButton(
+                    icon = Icons.Rounded.ZoomIn,
+                    tooltip = "Zoom In (${state.shortcutLabel(ShortcutAction.ZOOM_IN)})",
+                    enabled = state.config.uiZoomPercent < 180,
+                ) {
+                    actions.zoomIn()
+                }
+                CompactActionButton(
+                    label = "Reset",
+                    icon = Icons.Rounded.RestartAlt,
+                    enabled = state.config.uiZoomPercent != 100,
+                ) {
+                    actions.resetZoom()
+                }
+            }
+        }
+
         SettingToggleRow(
             title = "Icon-Only Left Navigation Rail",
             subtitle = "Show icons only in the left sidebar to maximize workspace width (hover icons for labels).",

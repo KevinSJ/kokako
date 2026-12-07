@@ -170,6 +170,24 @@ enum class ShortcutAction(
         description = "Show or hide the interactive shortcuts overview",
         category = ShortcutCategory.INTERFACE,
     ),
+    ZOOM_IN(
+        id = "zoom_in",
+        title = "Zoom In",
+        description = "Increase interface zoom level",
+        category = ShortcutCategory.INTERFACE,
+    ),
+    ZOOM_OUT(
+        id = "zoom_out",
+        title = "Zoom Out",
+        description = "Decrease interface zoom level",
+        category = ShortcutCategory.INTERFACE,
+    ),
+    ZOOM_RESET(
+        id = "zoom_reset",
+        title = "Reset Zoom (100%)",
+        description = "Reset interface zoom level to 100%",
+        category = ShortcutCategory.INTERFACE,
+    ),
     ;
 
     companion object {
@@ -274,7 +292,7 @@ object ShortcutCatalog {
         isMacOs: Boolean,
     ): ShortcutBinding =
         when (action) {
-            ShortcutAction.OPEN_WELCOME -> primary("0", isMacOs)
+            ShortcutAction.OPEN_WELCOME -> primary("H", isMacOs, shift = true)
             ShortcutAction.OPEN_INSPECTOR -> primary("1", isMacOs)
             ShortcutAction.OPEN_DATA_MANAGER -> primary("2", isMacOs)
             ShortcutAction.OPEN_EXTENSIONS -> primary("3", isMacOs)
@@ -298,6 +316,9 @@ object ShortcutCatalog {
             ShortcutAction.TOGGLE_NOTICE_CENTER -> primary("N", isMacOs)
             ShortcutAction.OPEN_QR_MODAL -> primary("Q", isMacOs, shift = true)
             ShortcutAction.SHOW_SHORTCUTS_OVERLAY -> primary("SLASH", isMacOs)
+            ShortcutAction.ZOOM_IN -> primary("EQUALS", isMacOs)
+            ShortcutAction.ZOOM_OUT -> primary("MINUS", isMacOs)
+            ShortcutAction.ZOOM_RESET -> primary("0", isMacOs)
         }
 
     fun defaultBindings(isMacOs: Boolean): Map<ShortcutAction, ShortcutBinding> =

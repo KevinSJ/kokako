@@ -333,6 +333,16 @@ fun main(args: Array<String>) {
                     Item("Notice Center", shortcut = menuShortcut(ShortcutAction.TOGGLE_NOTICE_CENTER)) {
                         shortcutDispatcher.triggerFromMenu(ShortcutAction.TOGGLE_NOTICE_CENTER)
                     }
+                    Separator()
+                    Item("Zoom In", shortcut = menuShortcut(ShortcutAction.ZOOM_IN)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.ZOOM_IN)
+                    }
+                    Item("Zoom Out", shortcut = menuShortcut(ShortcutAction.ZOOM_OUT)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.ZOOM_OUT)
+                    }
+                    Item("Reset Zoom (100%)", shortcut = menuShortcut(ShortcutAction.ZOOM_RESET)) {
+                        shortcutDispatcher.triggerFromMenu(ShortcutAction.ZOOM_RESET)
+                    }
                 }
                 Menu("Help") {
                     Item("Introduction & Quick Start") {

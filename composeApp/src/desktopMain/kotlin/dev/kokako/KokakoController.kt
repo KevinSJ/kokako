@@ -304,6 +304,46 @@ class KokakoController(
         showToast(if (closeToTray) "Closing window will keep Kokako in tray" else "Closing window will quit Kokako")
     }
 
+    override fun setInjectResponseHeaders(enabled: Boolean) {
+        val updatedCfg = runtime.configManager.update { it.copy(injectResponseHeaders = enabled) }
+        _uiState.update { it.copy(config = updatedCfg) }
+        showToast(
+            if (enabled) {
+                "Response header injection enabled"
+            } else {
+                "Response header injection disabled (pass-through headers untouched)"
+            },
+        )
+    }
+
+    override fun setFontSizeSp(sizeSp: Int) {
+        val clamped = sizeSp.coerceIn(10, 20)
+        val updatedCfg = runtime.configManager.update { it.copy(fontSizeSp = clamped) }
+        _uiState.update { it.copy(config = updatedCfg) }
+        showToast("Font size: ${clamped}sp")
+    }
+
+    override fun setUiZoomPercent(percent: Int) {
+        val clamped = percent.coerceIn(70, 180)
+        val updatedCfg = runtime.configManager.update { it.copy(uiZoomPercent = clamped) }
+        _uiState.update { it.copy(config = updatedCfg) }
+        showToast("Zoom: $clamped%")
+    }
+
+    override fun zoomIn() {
+        val current = runtime.configManager.config.value.uiZoomPercent
+        setUiZoomPercent(current + 10)
+    }
+
+    override fun zoomOut() {
+        val current = runtime.configManager.config.value.uiZoomPercent
+        setUiZoomPercent(current - 10)
+    }
+
+    override fun resetZoom() {
+        setUiZoomPercent(100)
+    }
+
     override fun selectIp(ip: String) {
         runtime.configManager.update { it.copy(selectedIp = ip) }
         showToast("Selected LAN IP: $ip")
@@ -1209,6 +1249,18 @@ class KokakoController(
 
             ShortcutAction.SHOW_SHORTCUTS_OVERLAY -> {
                 setShowShortcutsModal(!_uiState.value.showShortcutsModal)
+            }
+
+            ShortcutAction.ZOOM_IN -> {
+                zoomIn()
+            }
+
+            ShortcutAction.ZOOM_OUT -> {
+                zoomOut()
+            }
+
+            ShortcutAction.ZOOM_RESET -> {
+                resetZoom()
             }
         }
     }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kokako Companion",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Create HTTP/HTTPS mocks and modify request/response headers directly in Chrome, synced live with Kokako via Native Messaging or JSON-RPC.",
   "icons": {
     "16": "icons/icon16.png",

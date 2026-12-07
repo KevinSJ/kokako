@@ -282,6 +282,9 @@ class CommonDomainTest {
         assertTrue(defaultCfg.showWelcomeOnStartup)
         assertTrue(defaultCfg.showSystemTray)
         assertFalse(defaultCfg.closeToTray)
+        assertTrue(defaultCfg.injectResponseHeaders)
+        assertEquals(12, defaultCfg.fontSizeSp)
+        assertEquals(100, defaultCfg.uiZoomPercent)
 
         val compactCfg =
             KokakoConfig(
@@ -289,23 +292,35 @@ class CommonDomainTest {
                 showWelcomeOnStartup = false,
                 showSystemTray = false,
                 closeToTray = true,
+                injectResponseHeaders = false,
+                fontSizeSp = 15,
+                uiZoomPercent = 120,
             )
         val encoded = json.encodeToString(compactCfg)
         assertTrue(encoded.contains("\"compactNavigationRail\":true"))
         assertTrue(encoded.contains("\"showWelcomeOnStartup\":false"))
         assertTrue(encoded.contains("\"showSystemTray\":false"))
         assertTrue(encoded.contains("\"closeToTray\":true"))
+        assertTrue(encoded.contains("\"injectResponseHeaders\":false"))
+        assertTrue(encoded.contains("\"fontSizeSp\":15"))
+        assertTrue(encoded.contains("\"uiZoomPercent\":120"))
         val decoded = json.decodeFromString<KokakoConfig>(encoded)
         assertTrue(decoded.compactNavigationRail)
         assertFalse(decoded.showWelcomeOnStartup)
         assertFalse(decoded.showSystemTray)
         assertTrue(decoded.closeToTray)
+        assertFalse(decoded.injectResponseHeaders)
+        assertEquals(15, decoded.fontSizeSp)
+        assertEquals(120, decoded.uiZoomPercent)
 
         val legacyDecoded = json.decodeFromString<KokakoConfig>("""{"proxyPort":4272,"mockPort":9090}""")
         assertFalse(legacyDecoded.compactNavigationRail)
         assertTrue(legacyDecoded.showWelcomeOnStartup)
         assertTrue(legacyDecoded.showSystemTray)
         assertFalse(legacyDecoded.closeToTray)
+        assertTrue(legacyDecoded.injectResponseHeaders)
+        assertEquals(12, legacyDecoded.fontSizeSp)
+        assertEquals(100, legacyDecoded.uiZoomPercent)
     }
 
     @Test

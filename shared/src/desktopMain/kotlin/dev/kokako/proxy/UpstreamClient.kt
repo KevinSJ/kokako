@@ -40,6 +40,7 @@ class UpstreamClient {
         request: FlowRequest,
         verifySsl: Boolean = false,
         extraSkipHeaders: Set<String> = emptySet(),
+        injectResponseHeaders: Boolean = true,
     ): UpstreamResult {
         val client = if (verifySsl) strictClient else insecureClient
         val builder = Request.Builder().url(request.url)
@@ -89,7 +90,9 @@ class UpstreamClient {
                 val isText = ContentCodec.isProbablyText(contentType, decompressed)
 
                 val outHeaders = linkedMapOf<String, String>()
-                outHeaders["lyrebird"] = "proxy"
+                if (injectResponseHeaders) {
+                    outHeaders["lyrebird"] = "proxy"
+                }
                 for (i in 0 until resp.headers.size) {
                     val name = resp.headers.name(i)
                     val lower = name.lowercase()
@@ -124,17 +127,20 @@ class UpstreamClient {
         } catch (t: Throwable) {
             val errJson = """{"code":3000,"message":"proxy error","detail":${escapeJsonString(t.message ?: t.javaClass.simpleName)}}"""
             val errBytes = errJson.toByteArray(Charsets.UTF_8)
+            val errHeaders =
+                linkedMapOf(
+                    "Content-Type" to "application/json",
+                    "Content-Length" to errBytes.size.toString(),
+                )
+            if (injectResponseHeaders) {
+                errHeaders["lyrebird"] = "proxy-error"
+            }
             UpstreamResult(
                 response =
                     FlowResponse(
                         code = 502,
                         reason = "Bad Gateway",
-                        headers =
-                            mapOf(
-                                "Content-Type" to "application/json",
-                                "Content-Length" to errBytes.size.toString(),
-                                "lyrebird" to "proxy-error",
-                            ),
+                        headers = errHeaders,
                         timestamp = System.currentTimeMillis() / 1000.0,
                         data = errJson,
                         mock = "proxy",

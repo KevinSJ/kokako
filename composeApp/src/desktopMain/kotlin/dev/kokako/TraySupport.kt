@@ -142,6 +142,11 @@ fun ApplicationScope.KokakoSystemTray(
                     if (enabled != status.diffMode) actions.toggleDiffMode()
                 },
             )
+            CheckboxItem(
+                text = "Inject Response Headers",
+                checked = state.config.injectResponseHeaders,
+                onCheckedChange = { enabled -> actions.setInjectResponseHeaders(enabled) },
+            )
 
             Menu("Bandwidth (${status.bandwidth.templateName})") {
                 BandwidthPreset.PRESETS.forEach { preset ->

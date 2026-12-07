@@ -138,6 +138,27 @@ class ShortcutDispatchTest {
             assertTrue(dispatcher.handleKeyDown(Key.Escape, ctrl = false, meta = false, alt = false, shift = false))
             assertFalse(controller.uiState.value.showShortcutsModal)
             assertFalse(dispatcher.handleKeyDown(Key.Escape, ctrl = false, meta = false, alt = false, shift = false))
+
+            // Chrome-style zoom shortcuts: Primary+=, Primary+Shift+=, NumPadAdd, Primary+-, Primary+0
+            assertEquals(100, controller.uiState.value.config.uiZoomPercent)
+            assertTrue(dispatcher.handleKeyDown(Key.Equals, ctrl = !isMac, meta = isMac, alt = false, shift = false))
+            assertEquals(110, controller.uiState.value.config.uiZoomPercent)
+            assertTrue(dispatcher.handleKeyDown(Key.Equals, ctrl = !isMac, meta = isMac, alt = false, shift = true))
+            assertEquals(120, controller.uiState.value.config.uiZoomPercent)
+            assertTrue(dispatcher.handleKeyDown(Key.NumPadAdd, ctrl = !isMac, meta = isMac, alt = false, shift = false))
+            assertEquals(130, controller.uiState.value.config.uiZoomPercent)
+            assertTrue(dispatcher.handleKeyDown(Key.Minus, ctrl = !isMac, meta = isMac, alt = false, shift = false))
+            assertEquals(120, controller.uiState.value.config.uiZoomPercent)
+            assertTrue(dispatcher.handleKeyDown(Key.NumPadSubtract, ctrl = !isMac, meta = isMac, alt = false, shift = false))
+            assertEquals(110, controller.uiState.value.config.uiZoomPercent)
+            assertTrue(dispatcher.handleKeyDown(Key.Zero, ctrl = !isMac, meta = isMac, alt = false, shift = false))
+            assertEquals(100, controller.uiState.value.config.uiZoomPercent)
+
+            // Font size clamping & persistence
+            controller.setFontSizeSp(15)
+            assertEquals(15, controller.uiState.value.config.fontSizeSp)
+            controller.setFontSizeSp(99)
+            assertEquals(20, controller.uiState.value.config.fontSizeSp)
         } finally {
             controller.shutdown()
             runtime.shutdown()

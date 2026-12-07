@@ -2,11 +2,15 @@ package dev.kokako
 
 import dev.kokako.dm.SnapshotArchiver
 import dev.kokako.engine.KokakoRuntime
+import dev.kokako.model.HeaderOperation
+import dev.kokako.model.HeaderRule
+import dev.kokako.model.HeaderTarget
 import dev.kokako.model.MockDataItem
 import dev.kokako.model.MockRequestSpec
 import dev.kokako.model.MockResponseSpec
 import dev.kokako.model.WorkMode
 import dev.kokako.rpc.NativeMessagingHost
+import io.ktor.http.ContentType
 import io.ktor.server.application.call
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
@@ -39,6 +43,7 @@ import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.ServerSocket
 import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -57,6 +62,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EngineIntegrationTest {
@@ -511,6 +517,86 @@ class EngineIntegrationTest {
                 assertEquals(200, resp.code)
                 assertEquals("True", resp.header("isMocked"))
                 assertTrue(resp.body.string().contains("\"mockedDirect\":true"))
+            }
+        } finally {
+            runCatching { upstream.stop(100, 500) }
+            runtime.shutdown()
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun toggleOffInjectResponseHeadersPreservesMinimalPingResponse() {
+        val tmp = Files.createTempDirectory("kokako-no-resp-headers-")
+        val upstreamPort = ServerSocket(0).use { it.localPort }
+        val upstream =
+            embeddedServer(Netty, host = "127.0.0.1", port = upstreamPort) {
+                routing {
+                    get("/ping") {
+                        call.respondText("pong", ContentType.Text.Plain)
+                    }
+                }
+            }.start(wait = false)
+
+        val runtime = KokakoRuntime(homeDir = tmp, seedSampleMockData = false)
+        try {
+            val (proxyPort, _) = runtime.start(proxyPortOverride = 0, mockPortOverride = 0)
+            runtime.configManager.upsertHeaderRule(
+                HeaderRule(
+                    id = "r-ping",
+                    urlPattern = "*/ping*",
+                    target = HeaderTarget.RESPONSE,
+                    operation = HeaderOperation.SET,
+                    headerName = "X-Custom-Ping",
+                    headerValue = "injected",
+                ),
+            )
+            val client =
+                OkHttpClient
+                    .Builder()
+                    .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort)))
+                    .build()
+
+            // Default (enabled): lyrebird + response header rule are injected
+            client.newCall(Request.Builder().url("http://127.0.0.1:$upstreamPort/ping").build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("pong", resp.body.string())
+                assertEquals("proxy", resp.header("lyrebird"))
+                assertEquals("injected", resp.header("X-Custom-Ping"))
+            }
+
+            // Disabled: no lyrebird or response header rules injected on proxied ping
+            runtime.configManager.update { it.copy(injectResponseHeaders = false) }
+            client.newCall(Request.Builder().url("http://127.0.0.1:$upstreamPort/ping").build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("pong", resp.body.string())
+                assertNull(resp.header("lyrebird"))
+                assertNull(resp.header("X-Custom-Ping"))
+            }
+
+            // Disabled on mocked response too: no isMocked or lyrebird injected
+            val grp = runtime.dataManager.addGroup(name = "PingGroup")
+            runtime.dataManager.activate(grp.id)
+            runtime.dataManager.addData(
+                grp.id,
+                MockDataItem(
+                    id = UUID.randomUUID().toString(),
+                    name = "Ping Mock",
+                    rule = buildJsonObject { put("request.url", JsonPrimitive("/ping")) },
+                    response =
+                        MockResponseSpec(
+                            code = 200,
+                            headers = mapOf("Content-Type" to "text/plain"),
+                            data = "mock-pong",
+                        ),
+                ),
+            )
+            client.newCall(Request.Builder().url("http://127.0.0.1:$upstreamPort/ping").build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("mock-pong", resp.body.string())
+                assertNull(resp.header("isMocked"))
+                assertNull(resp.header("lyrebird"))
+                assertNull(resp.header("X-Custom-Ping"))
             }
         } finally {
             runCatching { upstream.stop(100, 500) }

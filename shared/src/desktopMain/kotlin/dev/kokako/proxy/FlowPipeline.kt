@@ -89,7 +89,13 @@ class FlowPipeline(
                     !ProxyWhitelistMatcher.shouldIntercept(request.url, cfg.proxyFilters)
             )
         ) {
-            val direct = upstreamClient.execute(request, cfg.verifyUpstreamSsl, extraSkipHeaders = extraSkip)
+            val direct =
+                upstreamClient.execute(
+                    request = request,
+                    verifySsl = cfg.verifyUpstreamSsl,
+                    extraSkipHeaders = extraSkip,
+                    injectResponseHeaders = false,
+                )
             val bypassedFlow =
                 FlowRecord(
                     id = UUID.randomUUID().toString(),
@@ -178,9 +184,13 @@ class FlowPipeline(
             val respHeaders =
                 mockHit.data.response.headers
                     .toMutableMap()
-            respHeaders["isMocked"] = "True"
-            respHeaders["lyrebird"] = "mock"
-            respHeaders["Content-Length"] = rawRespBytes.size.toString()
+            if (cfg.injectResponseHeaders) {
+                respHeaders["isMocked"] = "True"
+                respHeaders["lyrebird"] = "mock"
+            }
+            if (mockHit.data.response.code != 204 && mockHit.data.response.code != 304) {
+                respHeaders["Content-Length"] = rawRespBytes.size.toString()
+            }
 
             val mockResp =
                 FlowResponse(
@@ -205,7 +215,13 @@ class FlowPipeline(
             // Diff Mode: simultaneously fetch real server response for side-by-side comparison
             val realDiffResponse =
                 if (_diffMode.value && allowUpstreamProxy) {
-                    upstreamClient.execute(flow.request, cfg.verifyUpstreamSsl, extraSkipHeaders = extraSkip).response
+                    upstreamClient
+                        .execute(
+                            request = flow.request,
+                            verifySsl = cfg.verifyUpstreamSsl,
+                            extraSkipHeaders = extraSkip,
+                            injectResponseHeaders = cfg.injectResponseHeaders,
+                        ).response
                 } else {
                     null
                 }
@@ -227,16 +243,19 @@ class FlowPipeline(
             val notFoundJson =
                 """{"code":3000,"message":"No mock rule matched and no upstream target (URL path or ${cfg.proxyHeaders.host} header) was provided"}"""
             rawRespBytes = notFoundJson.toByteArray(Charsets.UTF_8)
+            val errHeaders =
+                linkedMapOf(
+                    "Content-Type" to "application/json",
+                    "Content-Length" to rawRespBytes.size.toString(),
+                )
+            if (cfg.injectResponseHeaders) {
+                errHeaders["lyrebird"] = "mock"
+            }
             val errResp =
                 FlowResponse(
                     code = 404,
                     reason = "Not Found",
-                    headers =
-                        mapOf(
-                            "Content-Type" to "application/json",
-                            "lyrebird" to "mock",
-                            "Content-Length" to rawRespBytes.size.toString(),
-                        ),
+                    headers = errHeaders,
                     timestamp = System.currentTimeMillis() / 1000.0,
                     data = notFoundJson,
                     mock = "mock",
@@ -251,7 +270,13 @@ class FlowPipeline(
         } else {
             // 4. Proxy to upstream server
             flow = extensionEngine.runFlowHooks(HookPhase.ON_REQUEST_UPSTREAM, flow)
-            val upstream = upstreamClient.execute(flow.request, cfg.verifyUpstreamSsl, extraSkipHeaders = extraSkip)
+            val upstream =
+                upstreamClient.execute(
+                    request = flow.request,
+                    verifySsl = cfg.verifyUpstreamSsl,
+                    extraSkipHeaders = extraSkip,
+                    injectResponseHeaders = cfg.injectResponseHeaders,
+                )
             rawRespBytes = upstream.rawBytes
 
             flow =
@@ -271,29 +296,32 @@ class FlowPipeline(
             }
         }
 
-        // 4b. Browser/desktop response header rules
-        val (modifiedRespHeaders, appliedRespRules) =
-            HeaderRuleEngine.apply(
-                url = flow.request.url,
-                target = HeaderTarget.RESPONSE,
-                headers = flow.response.headers,
-                rules = configManager.config.value.headerRules,
-            )
-        if (appliedRespRules.isNotEmpty()) {
-            val headerActions =
-                appliedRespRules.map { rule ->
-                    FlowAction(
-                        id = "header-${rule.id}",
-                        name = rule.name.ifBlank { "${rule.operation.name} ${rule.headerName}" },
-                        type = "header",
-                        detail = "RESPONSE ${rule.operation.name} ${rule.headerName}",
-                    )
-                }
-            flow =
-                flow.copy(
-                    response = flow.response.copy(headers = modifiedRespHeaders),
-                    actions = flow.actions + headerActions,
+        // 4b. Browser/desktop response header rules (skipped when response header injection is toggled off)
+        val latestCfg = configManager.config.value
+        if (latestCfg.injectResponseHeaders) {
+            val (modifiedRespHeaders, appliedRespRules) =
+                HeaderRuleEngine.apply(
+                    url = flow.request.url,
+                    target = HeaderTarget.RESPONSE,
+                    headers = flow.response.headers,
+                    rules = latestCfg.headerRules,
                 )
+            if (appliedRespRules.isNotEmpty()) {
+                val headerActions =
+                    appliedRespRules.map { rule ->
+                        FlowAction(
+                            id = "header-${rule.id}",
+                            name = rule.name.ifBlank { "${rule.operation.name} ${rule.headerName}" },
+                            type = "header",
+                            detail = "RESPONSE ${rule.operation.name} ${rule.headerName}",
+                        )
+                    }
+                flow =
+                    flow.copy(
+                        response = flow.response.copy(headers = modifiedRespHeaders),
+                        actions = flow.actions + headerActions,
+                    )
+            }
         }
 
         // 5. Post-response modifiers
