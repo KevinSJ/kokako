@@ -49,6 +49,9 @@ jobs:
       - name: Run full test suite and compilation checks
         run: ./gradlew check --configuration-cache --no-daemon
 
+      - name: Generate Kover coverage report
+        run: ./gradlew koverXmlReport --configuration-cache --no-daemon
+
       - name: Run Chrome Extension Tests
         run: |
           node -v
